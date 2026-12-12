@@ -101,14 +101,9 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 
 input::-webkit-calendar-picker-indicator { display: none !important; }
 
-#tree details.page-node > summary { font-weight: 400; color: var(--text); }
-#tree details.page-node > summary a.page { display: inline-block; max-width: calc(100% - 20px); vertical-align: middle; }
 .breadcrumb { padding: 14px 24px 0; font-size: 13px; color: var(--muted); }
 .breadcrumb span { margin: 0 6px; }
 .breadcrumb .current { margin: 0; color: var(--text); }
-.child-pages { margin-top: 32px; padding-top: 14px; border-top: 1px solid var(--border); }
-.child-pages h3 { margin: 0 0 6px; font-size: 14px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.child-pages ul { margin: 0 0 10px; padding-left: 20px; }
 .muted { color: var(--muted); }
 .modal-hint { color: var(--muted); font-size: 13px; min-height: 22px; margin-top: 6px; word-break: break-all; }
 

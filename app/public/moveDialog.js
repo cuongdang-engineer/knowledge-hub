@@ -19,7 +19,7 @@ async function requestJson(url, options) {
   return payload;
 }
 
-export function openMoveDialog({ path, folders, childCount = 0, suggestedPath = null }) {
+export function openMoveDialog({ path, folders, suggestedPath = null }) {
   return new Promise(resolve => {
     var backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -29,7 +29,6 @@ export function openMoveDialog({ path, folders, childCount = 0, suggestedPath = 
         <label for="move-path">New path <small>inside wikis/pages, ".md" is added if missing, end with "/" to keep the file name</small></label>
         <input id="move-path" list="move-folders" spellcheck="false">
         <datalist id="move-folders">${folders.map(folder => `<option value="${escapeText(folder)}/"></option>`).join('')}</datalist>
-        ${childCount ? `<label class="modal-check"><input type="checkbox" id="move-children" checked> Also move its ${childCount} child page${childCount === 1 ? '' : 's'} (the folder next to this page)</label>` : ''}
         <div class="modal-error" id="move-error" role="alert"></div>
         <div class="modal-impact" id="move-impact" hidden></div>
         <div class="modal-actions">
@@ -44,15 +43,10 @@ export function openMoveDialog({ path, folders, childCount = 0, suggestedPath = 
     var errorElement = backdrop.querySelector('#move-error');
     var impactElement = backdrop.querySelector('#move-impact');
     var submitButton = backdrop.querySelector('#move-submit');
-    var childrenCheckbox = backdrop.querySelector('#move-children');
     var previewTimer = null;
     var requestCounter = 0;
     var preview = null;
     input.value = suggestedPath ?? path;
-
-    function moveChildrenSelected() {
-      return Boolean(childrenCheckbox && childrenCheckbox.checked);
-    }
 
     function close(result) {
       document.removeEventListener('keydown', handleKeydown);
@@ -99,7 +93,7 @@ export function openMoveDialog({ path, folders, childCount = 0, suggestedPath = 
         return;
       }
       try {
-        var summary = await requestJson(`/api/move-preview?from=${encodeURIComponent(path)}&to=${encodeURIComponent(target)}&moveChildren=${moveChildrenSelected()}`);
+        var summary = await requestJson(`/api/move-preview?from=${encodeURIComponent(path)}&to=${encodeURIComponent(target)}`);
         if (ticket !== requestCounter) return;
         if (summary.error) {
           errorElement.textContent = summary.error;
@@ -120,7 +114,6 @@ export function openMoveDialog({ path, folders, childCount = 0, suggestedPath = 
       submitButton.disabled = true;
       previewTimer = setTimeout(refreshPreview, PREVIEW_DEBOUNCE_MS);
     });
-    childrenCheckbox?.addEventListener('change', refreshPreview);
     backdrop.querySelector('#move-cancel').addEventListener('click', () => close(null));
     backdrop.addEventListener('mousedown', event => {
       if (event.target === backdrop) close(null);
@@ -138,7 +131,7 @@ export function openMoveDialog({ path, folders, childCount = 0, suggestedPath = 
         var result = await requestJson('/api/move', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ from: path, to: preview.target, updateLinks, moveChildren: moveChildrenSelected() })
+          body: JSON.stringify({ from: path, to: preview.target, updateLinks })
         });
         close(result);
       } catch (error) {

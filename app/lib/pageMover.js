@@ -97,7 +97,7 @@ function stripExtension(pagePath) {
   return pagePath.slice(0, -MARKDOWN_EXTENSION.length);
 }
 
-export async function planMove(rootDirectory, index, from, to, moveChildren = false) {
+export async function planMove(rootDirectory, index, from, to) {
   var validationError = validateTargetPath(to);
   if (validationError) return { error: validationError };
   if (from === to) return { error: 'Choose a different path from the current one.' };
@@ -105,14 +105,7 @@ export async function planMove(rootDirectory, index, from, to, moveChildren = fa
   var fromStats = await fs.stat(path.join(rootDirectory, from)).catch(() => null);
   if (!fromStats || !fromStats.isFile()) return { error: 'The page you are moving no longer exists.' };
 
-  var fromStem = stripExtension(from);
-  var toStem = stripExtension(to);
-  var descendants = index.pages.map(page => page.path).filter(pagePath => pagePath.startsWith(`${fromStem}/`));
   var moves = new Map([[from, to]]);
-  if (moveChildren && descendants.length) {
-    if (to.startsWith(`${fromStem}/`) || from.startsWith(`${toStem}/`)) return { error: 'A page cannot be moved into its own child pages folder.' };
-    for (var descendant of descendants) moves.set(descendant, `${toStem}/${descendant.slice(fromStem.length + 1)}`);
-  }
 
   for (var [source, destination] of moves) {
     var sourceStats = await fs.stat(path.join(rootDirectory, source)).catch(() => null);
@@ -140,7 +133,7 @@ export async function planMove(rootDirectory, index, from, to, moveChildren = fa
     var wiki = rewritePathWikiLinks(markdown.content, renamedStems);
     pages.push({ path: oldPath, newPath, title: page.title, moved: moves.has(oldPath), count: markdown.count + wiki.count, content: wiki.content });
   }
-  return { error: null, moves, pages, childCount: descendants.length };
+  return { error: null, moves, pages };
 }
 
 export function summarizePlan(plan) {
@@ -150,8 +143,7 @@ export function summarizePlan(plan) {
     error: null,
     affected: changed.filter(page => !page.moved).map(({ path: pagePath, title, count }) => ({ path: pagePath, title, count })),
     ownLinkCount: changed.filter(page => page.moved).reduce((total, page) => total + page.count, 0),
-    movedCount: plan.moves.size,
-    childCount: plan.childCount
+    movedCount: plan.moves.size
   };
 }
 

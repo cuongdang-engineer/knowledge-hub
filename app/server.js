@@ -120,19 +120,7 @@ async function refreshIndex() {
 }
 
 function describePage(page) {
-  return { path: page.path, title: page.title, tags: page.tags, folder: page.folder, parent: page.parent, modifiedAt: page.modifiedAt };
-}
-
-function listAncestors(relativePath) {
-  var ancestors = [];
-  var current = findPage(relativePath)?.parent;
-  while (current && !ancestors.some(ancestor => ancestor.path === current)) {
-    var page = findPage(current);
-    if (!page) break;
-    ancestors.unshift(describePage(page));
-    current = page.parent;
-  }
-  return ancestors;
+  return { path: page.path, title: page.title, tags: page.tags, folder: page.folder, modifiedAt: page.modifiedAt };
 }
 
 function findPage(relativePath) {
@@ -158,14 +146,13 @@ async function handleMovePreview(response, url) {
   var from = url.searchParams.get('from');
   var to = url.searchParams.get('to');
   if (!isValidSourcePath(from)) return sendError(response, 400, 'invalid source path');
-  var moveChildren = url.searchParams.get('moveChildren') === 'true';
-  return sendJson(response, 200, summarizePlan(await planMove(WIKI_DIRECTORY, wikiIndex, from, to, moveChildren)));
+  return sendJson(response, 200, summarizePlan(await planMove(WIKI_DIRECTORY, wikiIndex, from, to)));
 }
 
 async function handleMove(request, response) {
   var payload = JSON.parse(await readRequestBody(request));
   if (!isValidSourcePath(payload.from)) return sendError(response, 400, 'invalid source path');
-  var plan = await planMove(WIKI_DIRECTORY, wikiIndex, payload.from, payload.to, payload.moveChildren === true);
+  var plan = await planMove(WIKI_DIRECTORY, wikiIndex, payload.from, payload.to);
   if (plan.error) return sendError(response, 400, plan.error);
   var missingBefore = new Set(wikiIndex.nodes.filter(node => node.missing).map(node => node.id));
   var updatedPages = await performMove(WIKI_DIRECTORY, plan, payload.updateLinks === true);
@@ -206,9 +193,8 @@ async function handleApi(request, response, url) {
       var content = await fs.readFile(absolutePath, 'utf8');
       var backlinkPaths = wikiIndex.backlinks.get(relativePath) ?? [];
       var backlinks = backlinkPaths.map(findPage).filter(Boolean).map(describePage);
-      var outgoing = wikiIndex.links.filter(link => link.source === relativePath && !link.kind).map(link => link.target);
-      var children = wikiIndex.pages.filter(page => page.parent === relativePath).map(describePage).sort((a, b) => a.title.localeCompare(b.title));
-      return sendJson(response, 200, { path: relativePath, content, backlinks, outgoing, ancestors: listAncestors(relativePath), children });
+      var outgoing = wikiIndex.links.filter(link => link.source === relativePath).map(link => link.target);
+      return sendJson(response, 200, { path: relativePath, content, backlinks, outgoing });
     } catch (error) {
       if (error.code === 'ENOENT') return sendError(response, 404, 'page not found');
       throw error;

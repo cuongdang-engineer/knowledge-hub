@@ -3,7 +3,6 @@ import path from 'node:path';
 
 const MARKDOWN_EXTENSION = '.md';
 const MISSING_PREFIX = 'missing:';
-const CHILD_LINK_KIND = 'child';
 const WIKI_LINK_PATTERN = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g;
 const MARKDOWN_LINK_PATTERN = /\[[^\]]*\]\(([^)\s]+\.md)(?:#[^)]*)?\)/g;
 const INLINE_TAG_PATTERN = /(^|\s)#([A-Za-z][\w/-]*)/g;
@@ -96,12 +95,6 @@ export async function buildWikiIndex(rootDirectory) {
     }
   }
   var pathSet = new Set(pages.map(page => page.path));
-  for (var page of pages) {
-    var directory = path.posix.dirname(page.path);
-    var parentPath = directory === '.' ? null : `${directory}${MARKDOWN_EXTENSION}`;
-    page.parent = parentPath && pathSet.has(parentPath) ? parentPath : null;
-  }
-
   var links = [];
   var missingNodes = new Map();
   var linkKeys = new Set();
@@ -136,10 +129,6 @@ export async function buildWikiIndex(rootDirectory) {
   for (var link of links) {
     if (!backlinks.has(link.target)) backlinks.set(link.target, []);
     backlinks.get(link.target).push(link.source);
-  }
-
-  for (var page of pages) {
-    if (page.parent) links.push({ source: page.parent, target: page.path, kind: CHILD_LINK_KIND });
   }
 
   return { pages, nodes, links, backlinks, lookup };

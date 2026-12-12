@@ -140,10 +140,6 @@ function buildDirectoryMap() {
   return directories;
 }
 
-function stemOfPage(page) {
-  return page.path.split('/').pop().slice(0, -MARKDOWN_EXTENSION.length);
-}
-
 function openAttribute(key) {
   return collapsedTreeKeys.has(key) ? '' : ' open';
 }
@@ -152,21 +148,15 @@ function renderDirectory(directory, directories) {
   var entry = directories.get(directory);
   if (!entry) return '';
   var joinPath = name => (directory ? `${directory}/${name}` : name);
-  var pageStems = new Set(entry.pages.map(stemOfPage));
   var html = '';
   for (var folder of [...entry.folders].sort()) {
-    if (pageStems.has(folder)) continue;
     var folderKey = `f:${joinPath(folder)}`;
     html += `<details data-key="${escapeHtml(folderKey)}"${openAttribute(folderKey)}><summary><a class="folder-link${joinPath(folder) === currentFolder ? ' active' : ''}" data-dir="${escapeHtml(joinPath(folder))}" href="#/folder/${encodeURIComponent(joinPath(folder))}">${escapeHtml(folder)}</a></summary><div class="children">${renderDirectory(joinPath(folder), directories)}</div></details>`;
   }
   for (var page of [...entry.pages].sort((a, b) => a.title.localeCompare(b.title))) {
     var active = page.path === currentPath ? ' active' : '';
     var link = `<a class="page${active}" data-path="${escapeHtml(page.path)}" draggable="true" href="#/page/${encodeURIComponent(page.path)}" title="${escapeHtml(page.path)}">${escapeHtml(page.title)}</a>`;
-    var childrenHtml = renderDirectory(joinPath(stemOfPage(page)), directories);
-    var pageKey = `p:${page.path}`;
-    html += childrenHtml
-      ? `<details class="page-node" data-key="${escapeHtml(pageKey)}"${openAttribute(pageKey)}><summary>${link}</summary><div class="children">${childrenHtml}</div></details>`
-      : link;
+    html += link;
   }
   return html;
 }
@@ -185,7 +175,7 @@ treeElement.addEventListener('toggle', event => {
 
 async function startMove(pagePath, suggestedPath = null) {
   if (editorState?.dirty) await editorState.flush();
-  var result = await openMoveDialog({ path: pagePath, folders: listFolders(), childCount: countChildPages(pagePath), suggestedPath });
+  var result = await openMoveDialog({ path: pagePath, folders: listFolders(), suggestedPath });
   if (!result) return;
   await loadPages();
   var updated = result.updatedPages.length;
@@ -211,7 +201,7 @@ async function renameFileToMatchTitle(pagePath, titleAtOpen) {
     var result = await requestJson('/api/move', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: pagePath, to: targetPath, updateLinks: true, moveChildren: true })
+      body: JSON.stringify({ from: pagePath, to: targetPath, updateLinks: true })
     });
   } catch (error) {
     showToast(`Title saved, but the file was not renamed: ${error.message}`);
@@ -226,10 +216,7 @@ function remapHashAfterRename(hash, oldPath, newPath) {
   var [, kind, ...rest] = hash.split('/');
   if (kind !== 'page' && kind !== 'edit') return hash;
   var target = decodeURIComponent(rest.join('/'));
-  var oldStem = oldPath.slice(0, -MARKDOWN_EXTENSION.length);
-  var newStem = newPath.slice(0, -MARKDOWN_EXTENSION.length);
   if (target === oldPath) return `#/${kind}/${encodeURIComponent(newPath)}`;
-  if (target.startsWith(`${oldStem}/`)) return `#/${kind}/${encodeURIComponent(newStem + target.slice(oldStem.length))}`;
   return hash;
 }
 
@@ -247,7 +234,6 @@ function directoryOfPath(pagePath) {
 function findDirectoryHighlight(directory, fallback) {
   if (!directory) return document.getElementById('root-drop');
   return document.querySelector(`a.folder-link[data-dir="${CSS.escape(directory)}"]`)
-    ?? document.querySelector(`a.page[data-path="${CSS.escape(directory + MARKDOWN_EXTENSION)}"]`)
     ?? fallback;
 }
 
@@ -261,8 +247,8 @@ function resolveDropTarget(event) {
   var pageLink = element.closest('a.page') ?? summary?.querySelector('a.page');
   if (pageLink) {
     if (pageLink.dataset.path === draggedPagePath) return null;
-    var directory = event.altKey ? pageLink.dataset.path.slice(0, -MARKDOWN_EXTENSION.length) : directoryOfPath(pageLink.dataset.path);
-    return { element: event.altKey ? pageLink : findDirectoryHighlight(directory, pageLink), directory };
+    var directory = directoryOfPath(pageLink.dataset.path);
+    return { element: findDirectoryHighlight(directory, pageLink), directory };
   }
   var enclosingFolder = element.closest('details[data-key^="f:"]')?.querySelector('a.folder-link');
   if (enclosingFolder) return { element: enclosingFolder, directory: enclosingFolder.dataset.dir };
@@ -312,11 +298,6 @@ document.getElementById('sidebar').addEventListener('drop', event => {
 
 document.getElementById('sidebar').addEventListener('dragend', endDrag);
 
-function countChildPages(pagePath) {
-  var prefix = `${pagePath.slice(0, -MARKDOWN_EXTENSION.length)}/`;
-  return pages.filter(page => page.path.startsWith(prefix)).length;
-}
-
 function buildNewPageContent(title, template = null) {
   var today = new Date().toLocaleDateString('en-CA');
   var body = template
@@ -344,10 +325,6 @@ function buildPathInDirectory(directory, title) {
   return newPath;
 }
 
-function buildChildPath(parentPath, title) {
-  return buildPathInDirectory(parentPath.slice(0, -MARKDOWN_EXTENSION.length), title);
-}
-
 async function addPageToDirectory(directory, heading) {
   var answer = await openTitleDialog({ heading, label: 'Title', describe: value => buildPathInDirectory(directory, value), templates: await loadTemplates() });
   if (!answer) return;
@@ -363,10 +340,6 @@ async function addPageToDirectory(directory, heading) {
   location.hash = `#/edit/${encodeURIComponent(childPath)}`;
 }
 
-function addChildPage(parentPath) {
-  return addPageToDirectory(parentPath.slice(0, -MARKDOWN_EXTENSION.length), 'Add child page');
-}
-
 function showFolder(directory) {
   stopGraphs();
   currentPath = null;
@@ -374,9 +347,8 @@ function showFolder(directory) {
   renderTree();
   var directories = buildDirectoryMap();
   var entry = directories.get(directory) ?? { folders: new Set(), pages: [] };
-  var pageStems = new Set(entry.pages.map(stemOfPage));
   var joinPath = name => `${directory}/${name}`;
-  var folders = [...entry.folders].filter(folder => !pageStems.has(folder)).sort();
+  var folders = [...entry.folders].sort();
   var segments = directory.split('/');
   var crumbs = segments.slice(0, -1).map((segment, index) => {
     var ancestor = segments.slice(0, index + 1).join('/');
@@ -504,12 +476,6 @@ async function showPage(path, editing = false) {
   editorState = { path, original: page.content, dirty: false, flush: null, renameToTitle: null };
   var meta = pages.find(item => item.path === path);
   var tags = (meta?.tags ?? []).map(tag => `<span>#${escapeHtml(tag)}</span>`).join('');
-  var breadcrumb = page.ancestors.length
-    ? `<nav class="breadcrumb">${page.ancestors.map(ancestor => `<a href="#/page/${encodeURIComponent(ancestor.path)}">${escapeHtml(ancestor.title)}</a><span>&rsaquo;</span>`).join('')}<span class="current">${escapeHtml(meta?.title ?? path)}</span></nav>`
-    : '';
-  var childPages = `<section class="child-pages"><h3>Child pages</h3>${page.children.length
-    ? `<ul>${page.children.map(child => `<li><a href="#/page/${encodeURIComponent(child.path)}">${escapeHtml(child.title)}</a></li>`).join('')}</ul>`
-    : '<p class="muted">No child pages yet.</p>'}<button data-add-child>+ Add child page</button></section>`;
   var backlinks = page.backlinks.map(link => `<li><a href="#/page/${encodeURIComponent(link.path)}">${escapeHtml(link.title)}</a></li>`).join('');
 
   if (editing) {
@@ -610,12 +576,11 @@ async function showPage(path, editing = false) {
     <div class="toolbar">
       <span class="path">${escapeHtml(path)}</span>
       <button id="edit">Edit</button>
-      <button data-add-child>Add child page</button>
       <button id="move">Move</button>
       <button id="delete">Delete</button>
     </div>
-    <div class="page-scroll"><div class="page-frame">${breadcrumb}<div class="page-layout">
-      <div class="page-content"><article class="markdown" id="content">${renderMarkdown(page.content)}</article>${childPages}</div>
+    <div class="page-scroll"><div class="page-frame"><div class="page-layout">
+      <div class="page-content"><article class="markdown" id="content">${renderMarkdown(page.content)}</article></div>
       <div class="page-side">
         ${tags ? `<div class="side-box tags"><h4>Tags</h4>${tags}</div>` : ''}
         <div class="side-box"><h4>Backlinks</h4>${backlinks ? `<ul>${backlinks}</ul>` : '<span class="muted">None yet</span>'}</div>
@@ -625,14 +590,11 @@ async function showPage(path, editing = false) {
   document.getElementById('edit').addEventListener('click', () => { location.hash = `#/edit/${encodeURIComponent(path)}`; });
   document.getElementById('move').addEventListener('click', () => startMove(path));
   document.getElementById('delete').addEventListener('click', async () => {
-    var childCount = countChildPages(path);
-    var childNote = childCount ? ` Its ${childCount} child page${childCount === 1 ? '' : 's'} will not be deleted.` : '';
-    if (!confirm(`Delete ${path}? This cannot be undone.${childNote}`)) return;
+    if (!confirm(`Delete ${path}? This cannot be undone.`)) return;
     await requestJson(`/api/page?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
     await loadPages();
     location.hash = '#/graph';
   });
-  for (var addButton of mainElement.querySelectorAll('[data-add-child]')) addButton.addEventListener('click', () => addChildPage(path));
   document.getElementById('content').addEventListener('click', handleContentClick);
   buildToc(document.getElementById('content'));
   applyPageHighlight(searchInput.value);
@@ -785,7 +747,6 @@ function createGraph(canvas, data, options = {}) {
       context.globalAlpha = dimmed ? 0.08 : 0.5;
       context.strokeStyle = touchesHover ? textColor : mutedColor;
       context.lineWidth = (touchesHover ? 1.6 : 1) / transform.scale;
-      context.setLineDash(link.kind === 'child' ? [4 / transform.scale, 3 / transform.scale] : []);
       context.beginPath();
       context.moveTo(link.source.x, link.source.y);
       context.lineTo(link.target.x, link.target.y);
@@ -916,7 +877,7 @@ async function showGraph() {
       <label>Tag <select id="tag-filter"><option value="">All</option>${options(tags, tag => '#' + tag)}</select></label>
       <label><input type="checkbox" id="show-missing" checked> Missing pages</label>
     </div>
-    <div class="graph-wrap"><canvas id="graph"></canvas><div class="graph-hint">Drag nodes, scroll to zoom, drag background to pan, click to open. Dashed red node = linked but not written yet. Dashed line = parent and child page.</div></div>`);
+    <div class="graph-wrap"><canvas id="graph"></canvas><div class="graph-hint">Drag nodes, scroll to zoom, drag background to pan, click to open. Dashed red node = linked but not written yet.</div></div>`);
   var canvas = document.getElementById('graph');
   var folderFilter = document.getElementById('folder-filter');
   var tagFilter = document.getElementById('tag-filter');
