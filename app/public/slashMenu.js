@@ -1,3 +1,5 @@
+import { measureCaret } from '/caretPosition.js';
+
 const CURSOR_START = '\u0001';
 const CURSOR_END = '\u0002';
 const WIKI_TRIGGER_PATTERN = /\[\[([^\]\n]*)$/;
@@ -9,9 +11,8 @@ const CODE_LANGUAGES = [
   ['Bash', 'bash'], ['JSON', 'json'], ['YAML', 'yaml'], ['XML / HTML', 'xml'], ['CSS', 'css'], ['Go', 'go'],
   ['Kotlin', 'kotlin'], ['Rust', 'rust'], ['Groovy / Gradle', 'groovy'], ['Dockerfile', 'dockerfile'], ['Properties', 'properties'], ['Diff', 'diff']
 ];
-const MIRROR_PROPERTIES = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'tabSize', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'boxSizing'];
 
-const TABLE_TEMPLATE = `| ${CURSOR_START}Column A${CURSOR_END} | Column B |\n| --- | --- |\n|  |  |\n`;
+const TABLE_TEMPLATE = `| ${CURSOR_START}Column A${CURSOR_END} | Column B | Column C |\n| -------- | -------- | -------- |\n|          |          |          |\n|          |          |          |\n`;
 
 const COMMANDS = [
   { label: 'Heading 1', hint: '#', keywords: 'h1 title', text: `# ${CURSOR_START}` },
@@ -31,27 +32,6 @@ const COMMANDS = [
   { label: 'Image: upload', hint: 'file', keywords: 'picture photo upload', action: 'upload' },
   { label: 'Image: from URL', hint: '![ ]( )', keywords: 'picture photo url', text: `![${CURSOR_START}alt text${CURSOR_END}](https://)` }
 ];
-
-function measureCaret(textarea, position) {
-  var style = getComputedStyle(textarea);
-  var mirror = document.createElement('div');
-  for (var property of MIRROR_PROPERTIES) mirror.style[property] = style[property];
-  mirror.style.position = 'absolute';
-  mirror.style.visibility = 'hidden';
-  mirror.style.whiteSpace = 'pre-wrap';
-  mirror.style.wordWrap = 'break-word';
-  mirror.style.width = `${textarea.offsetWidth}px`;
-  mirror.textContent = textarea.value.slice(0, position);
-  var marker = document.createElement('span');
-  marker.textContent = '​';
-  mirror.appendChild(marker);
-  document.body.appendChild(mirror);
-  var offset = { left: marker.offsetLeft, top: marker.offsetTop };
-  mirror.remove();
-  var rect = textarea.getBoundingClientRect();
-  var lineHeight = parseFloat(style.lineHeight) || 20;
-  return { left: rect.left + offset.left - textarea.scrollLeft, top: rect.top + offset.top - textarea.scrollTop + lineHeight };
-}
 
 function matchesQuery(item, query) {
   if (!query) return true;
@@ -150,7 +130,7 @@ export function attachSlashMenu(textarea, { getPages, uploadImage }) {
     menu.hidden = false;
     var coordinates = measureCaret(textarea, trigger.start);
     var height = menu.offsetHeight;
-    var top = coordinates.top + height > window.innerHeight ? coordinates.top - height - 24 : coordinates.top;
+    var top = coordinates.bottom + height > window.innerHeight ? coordinates.top - height - 4 : coordinates.bottom;
     menu.style.left = `${Math.max(8, Math.min(coordinates.left, window.innerWidth - menu.offsetWidth - 8))}px`;
     menu.style.top = `${Math.max(8, top)}px`;
   }

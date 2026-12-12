@@ -1,6 +1,7 @@
 import { marked } from 'marked';
 import { highlightCode } from '/codeHighlight.js';
 import { attachSlashMenu } from '/slashMenu.js';
+import { attachTableEditor } from '/tableEditor.js';
 import { openMoveDialog } from '/moveDialog.js';
 import { openTitleDialog } from '/titleDialog.js';
 import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide } from 'd3-force';
@@ -34,6 +35,7 @@ var editorState = null;
 var activeGraph = null;
 var localGraph = null;
 var slashMenu = null;
+var tableEditor = null;
 var currentFolder = null;
 var draggedPagePath = null;
 var collapsedTreeKeys = new Set(JSON.parse(localStorage.getItem(COLLAPSED_STORAGE_KEY) ?? '[]'));
@@ -419,6 +421,8 @@ function buildToc(contentElement) {
 function stopGraphs() {
   slashMenu?.destroy();
   slashMenu = null;
+  tableEditor?.destroy();
+  tableEditor = null;
   activeGraph?.stop();
   localGraph?.stop();
   activeGraph = null;
@@ -518,6 +522,7 @@ async function showPage(path, editing = false) {
       }
     });
     slashMenu = attachSlashMenu(textarea, { getPages: () => pages, uploadImage });
+    tableEditor = attachTableEditor(textarea);
     textarea.focus();
     return;
   }

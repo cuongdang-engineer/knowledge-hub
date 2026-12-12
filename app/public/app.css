@@ -141,3 +141,10 @@ body.sidebar-hidden .toolbar { padding-left: 60px; }
 .page-layout { flex-wrap: wrap; max-width: none; }
 .page-content { flex: 1 1 520px; min-width: 0; }
 .page-side { flex: 0 0 260px; max-width: 100%; }
+
+.table-bar { position: fixed; z-index: 900; display: flex; flex-wrap: wrap; gap: 4px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 4px 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); max-width: calc(100vw - 16px); }
+.table-bar-group { display: flex; gap: 3px; padding-right: 10px; border-right: 1px solid var(--border); }
+.table-bar-group:last-child { border-right: 0; padding-right: 0; }
+.table-bar button { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
+.table-bar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.table-bar button.danger:hover { border-color: var(--missing); color: var(--missing); }
