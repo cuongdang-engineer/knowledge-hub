@@ -1,6 +1,5 @@
 # {{title}}
 
-Date: {{date}}
 Status: proposed
 
 ## Context

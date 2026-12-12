@@ -27,7 +27,7 @@ Open http://localhost:4000. Use `PORT=5000 npm start` to change the port. The se
   ```
 - A link to a page that does not exist shows as a dashed red node in the graph. Click it to create the page.
 - Files edited outside the UI appear after a refresh.
-- Templates: every `.md` file in `wikis/templates/` shows in the Template list when you create a page. `{{title}}` and `{{date}}` are replaced; add your own files there.
+- Templates: every `.md` file in `wikis/templates/` shows in the Template list when you create a page. `{{title}}` is replaced; add your own files there.
 
 ## Graph
 

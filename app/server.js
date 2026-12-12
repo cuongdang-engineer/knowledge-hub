@@ -194,7 +194,7 @@ async function handleApi(request, response, url) {
       var content = await fs.readFile(absolutePath, 'utf8');
       var outgoing = wikiIndex.links.filter(link => link.source === relativePath).map(link => link.target);
       var { data } = parseFrontMatter(content);
-      var metadata = { date: data.date ?? '', references: toList(data.references) };
+      var metadata = { references: toList(data.references) };
       return sendJson(response, 200, { path: relativePath, content, metadata, outgoing });
     } catch (error) {
       if (error.code === 'ENOENT') return sendError(response, 404, 'page not found');

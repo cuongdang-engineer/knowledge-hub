@@ -9,7 +9,6 @@ import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide } 
 
 const FRONT_MATTER_PATTERN = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 const TITLE_PLACEHOLDER = '{{title}}';
-const DATE_PLACEHOLDER = '{{date}}';
 const SAVE_SHORTCUT_KEY = 's';
 const MARKDOWN_REFERENCE_PATTERN = /^\[([^\]]+)\]\((https?:\/\/[^\s]+)\)$/;
 const LABELLED_REFERENCE_PATTERN = /^(.*?)[\s:|-]*(https?:\/\/\S+)$/;
@@ -302,14 +301,11 @@ document.getElementById('sidebar').addEventListener('drop', event => {
 document.getElementById('sidebar').addEventListener('dragend', endDrag);
 
 function buildNewPageContent(title, template = null) {
-  var today = new Date().toLocaleDateString('en-CA');
-  var body = template
-    ? template.content.split(TITLE_PLACEHOLDER).join(title).split(DATE_PLACEHOLDER).join(today)
-    : '';
+  var body = template ? template.content.split(TITLE_PLACEHOLDER).join(title) : '';
   if (template && !template.content.includes(TITLE_PLACEHOLDER)) body = `# ${title}\n\n${body}`;
   if (!template) body = `# ${title}\n\n`;
   if (FRONT_MATTER_PATTERN.test(body)) return body;
-  return `---\ntitle: ${title}\ntags: []\ndate:\nreferences:\n---\n\n${body}`;
+  return `---\ntitle: ${title}\ntags: []\nreferences:\n---\n\n${body}`;
 }
 
 async function loadTemplates() {
@@ -490,13 +486,12 @@ function renderReference(reference) {
   return `<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a></li>`;
 }
 
-function renderPageFooter(page, metadata) {
+function renderPageFooter(page) {
   var tags = (page?.tags ?? []).map(tag => `<span>#${escapeHtml(tag)}</span>`).join('');
   return `<footer class="page-footer">
     <dl>
       <dt>Title</dt><dd>${escapeHtml(page?.title ?? '')}</dd>
       <dt>Tags</dt><dd class="tags">${tags || '<span class="muted">None</span>'}</dd>
-      <dt>Date</dt><dd>${escapeHtml(metadata.date) || '<span class="muted">Not set</span>'}</dd>
     </dl>
   </footer>`;
 }
@@ -622,7 +617,7 @@ async function showPage(path, editing = false) {
       <button id="delete">Delete</button>
     </div>
     <div class="page-scroll"><div class="page-frame"><div class="page-layout">
-      <div class="page-content"><article class="markdown" id="content">${renderMarkdown(page.content)}</article>${renderPageFooter(meta, page.metadata)}</div>
+      <div class="page-content"><article class="markdown" id="content">${renderMarkdown(page.content)}</article>${renderPageFooter(meta)}</div>
       <div class="page-side">
         ${renderReferencesBox(page.metadata)}
         <div class="side-box"><h4>Local graph</h4><canvas id="local-graph"></canvas></div>

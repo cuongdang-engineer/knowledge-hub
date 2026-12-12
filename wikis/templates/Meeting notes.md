@@ -1,6 +1,5 @@
 # {{title}}
 
-Date: {{date}}
 Attendees:
 
 ## Agenda
