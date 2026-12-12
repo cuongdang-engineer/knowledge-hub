@@ -318,10 +318,14 @@ function countChildPages(pagePath) {
 }
 
 function buildNewPageContent(title, template = null) {
-  if (!template) return `# ${title}\n\n`;
   var today = new Date().toLocaleDateString('en-CA');
-  var body = template.content.split(TITLE_PLACEHOLDER).join(title).split(DATE_PLACEHOLDER).join(today);
-  return template.content.includes(TITLE_PLACEHOLDER) ? body : `# ${title}\n\n${body}`;
+  var body = template
+    ? template.content.split(TITLE_PLACEHOLDER).join(title).split(DATE_PLACEHOLDER).join(today)
+    : '';
+  if (template && !template.content.includes(TITLE_PLACEHOLDER)) body = `# ${title}\n\n${body}`;
+  if (!template) body = `# ${title}\n\n`;
+  if (FRONT_MATTER_PATTERN.test(body)) return body;
+  return `---\ntitle: ${title}\ntags: []\ndate:\n---\n\n${body}`;
 }
 
 async function loadTemplates() {
