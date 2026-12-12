@@ -109,3 +109,17 @@ input::-webkit-calendar-picker-indicator { display: none !important; }
 .child-pages ul { margin: 0 0 10px; padding-left: 20px; }
 .muted { color: var(--muted); }
 .modal-hint { color: var(--muted); font-size: 13px; min-height: 22px; margin-top: 6px; word-break: break-all; }
+
+#tree summary a.folder-link { color: var(--muted); font-weight: 600; }
+#tree summary a.folder-link:hover { color: var(--text); text-decoration: none; }
+#tree summary a.folder-link.active { color: var(--accent); }
+.folder-title { margin: 8px 0 12px; }
+.folder-list { list-style: none; padding: 0; margin: 0; }
+.folder-list li { padding: 8px 4px; border-bottom: 1px solid var(--border); }
+.folder-list small { color: var(--muted); margin-left: 8px; }
+
+#root-drop { border: 2px dashed var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; color: var(--muted); text-align: center; }
+#root-drop.drop-target { border-color: var(--accent); color: var(--accent); }
+#tree a.drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; background: rgba(59, 108, 246, .12); border-radius: 4px; }
+
+#drag-panel small { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.4; }

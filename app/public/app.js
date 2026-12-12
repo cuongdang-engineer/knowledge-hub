@@ -32,6 +32,8 @@ var editorState = null;
 var activeGraph = null;
 var localGraph = null;
 var slashMenu = null;
+var currentFolder = null;
+var draggedPagePath = null;
 var collapsedTreeKeys = new Set(JSON.parse(localStorage.getItem(COLLAPSED_STORAGE_KEY) ?? '[]'));
 
 marked.use({
@@ -148,11 +150,11 @@ function renderDirectory(directory, directories) {
   for (var folder of [...entry.folders].sort()) {
     if (pageStems.has(folder)) continue;
     var folderKey = `f:${joinPath(folder)}`;
-    html += `<details data-key="${escapeHtml(folderKey)}"${openAttribute(folderKey)}><summary>${escapeHtml(folder)}</summary><div class="children">${renderDirectory(joinPath(folder), directories)}</div></details>`;
+    html += `<details data-key="${escapeHtml(folderKey)}"${openAttribute(folderKey)}><summary><a class="folder-link${joinPath(folder) === currentFolder ? ' active' : ''}" data-dir="${escapeHtml(joinPath(folder))}" href="#/folder/${encodeURIComponent(joinPath(folder))}">${escapeHtml(folder)}</a></summary><div class="children">${renderDirectory(joinPath(folder), directories)}</div></details>`;
   }
   for (var page of [...entry.pages].sort((a, b) => a.title.localeCompare(b.title))) {
     var active = page.path === currentPath ? ' active' : '';
-    var link = `<a class="page${active}" href="#/page/${encodeURIComponent(page.path)}" title="${escapeHtml(page.path)}">${escapeHtml(page.title)}</a>`;
+    var link = `<a class="page${active}" data-path="${escapeHtml(page.path)}" draggable="true" href="#/page/${encodeURIComponent(page.path)}" title="${escapeHtml(page.path)}">${escapeHtml(page.title)}</a>`;
     var childrenHtml = renderDirectory(joinPath(stemOfPage(page)), directories);
     var pageKey = `p:${page.path}`;
     html += childrenHtml
@@ -174,24 +176,119 @@ treeElement.addEventListener('toggle', event => {
   localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify([...collapsedTreeKeys]));
 }, true);
 
+async function startMove(pagePath, suggestedPath = null) {
+  if (editorState?.dirty) await editorState.flush();
+  var result = await openMoveDialog({ path: pagePath, folders: listFolders(), childCount: countChildPages(pagePath), suggestedPath });
+  if (!result) return;
+  await loadPages();
+  var updated = result.updatedPages.length;
+  var message = `Moved to ${result.path}.${updated ? ` Updated links in ${updated} page${updated === 1 ? '' : 's'}.` : ''}`;
+  var broken = result.newlyBrokenLinks.length ? ` Links now broken: ${result.newlyBrokenLinks.join(', ')}.` : '';
+  showToast(message + broken);
+  if (currentPath === pagePath) location.hash = `#/page/${encodeURIComponent(result.path)}`;
+  else route();
+}
+
+function dropPageOnDirectory(pagePath, directory) {
+  var fileName = pagePath.split('/').pop();
+  var suggestedPath = directory ? `${directory}/${fileName}` : fileName;
+  if (suggestedPath === pagePath) return;
+  return startMove(pagePath, suggestedPath);
+}
+
+function directoryOfPath(pagePath) {
+  return pagePath.split('/').slice(0, -1).join('/');
+}
+
+function findDirectoryHighlight(directory, fallback) {
+  if (!directory) return document.getElementById('root-drop');
+  return document.querySelector(`a.folder-link[data-dir="${CSS.escape(directory)}"]`)
+    ?? document.querySelector(`a.page[data-path="${CSS.escape(directory + MARKDOWN_EXTENSION)}"]`)
+    ?? fallback;
+}
+
+function resolveDropTarget(event) {
+  var element = event.target;
+  var rootZone = element.closest('#root-drop');
+  if (rootZone) return { element: rootZone, directory: '' };
+  var summary = element.closest('summary');
+  var folderLink = element.closest('a.folder-link') ?? summary?.querySelector('a.folder-link');
+  if (folderLink) return { element: folderLink, directory: folderLink.dataset.dir };
+  var pageLink = element.closest('a.page') ?? summary?.querySelector('a.page');
+  if (pageLink) {
+    if (pageLink.dataset.path === draggedPagePath) return null;
+    var directory = event.altKey ? pageLink.dataset.path.slice(0, -MARKDOWN_EXTENSION.length) : directoryOfPath(pageLink.dataset.path);
+    return { element: event.altKey ? pageLink : findDirectoryHighlight(directory, pageLink), directory };
+  }
+  var enclosingFolder = element.closest('details[data-key^="f:"]')?.querySelector('a.folder-link');
+  if (enclosingFolder) return { element: enclosingFolder, directory: enclosingFolder.dataset.dir };
+  return null;
+}
+
+function clearDropHighlight() {
+  for (var highlighted of document.querySelectorAll('.drop-target')) highlighted.classList.remove('drop-target');
+}
+
+function endDrag() {
+  draggedPagePath = null;
+  document.body.classList.remove('dragging');
+  document.getElementById('drag-panel').hidden = true;
+  clearDropHighlight();
+}
+
+document.getElementById('sidebar').addEventListener('dragstart', event => {
+  var pageLink = event.target.closest?.('a.page');
+  if (!pageLink) return;
+  draggedPagePath = pageLink.dataset.path;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', draggedPagePath);
+  document.body.classList.add('dragging');
+  document.getElementById('drag-panel').hidden = false;
+});
+
+document.getElementById('sidebar').addEventListener('dragover', event => {
+  if (!draggedPagePath) return;
+  var target = resolveDropTarget(event);
+  clearDropHighlight();
+  if (!target) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  target.element.classList.add('drop-target');
+});
+
+document.getElementById('sidebar').addEventListener('drop', event => {
+  if (!draggedPagePath) return;
+  var target = resolveDropTarget(event);
+  var pagePath = draggedPagePath;
+  endDrag();
+  if (!target) return;
+  event.preventDefault();
+  dropPageOnDirectory(pagePath, target.directory);
+});
+
+document.getElementById('sidebar').addEventListener('dragend', endDrag);
+
 function countChildPages(pagePath) {
   var prefix = `${pagePath.slice(0, -MARKDOWN_EXTENSION.length)}/`;
   return pages.filter(page => page.path.startsWith(prefix)).length;
 }
 
-function buildChildPath(parentPath, title) {
-  var stem = parentPath.slice(0, -MARKDOWN_EXTENSION.length);
+function buildPathInDirectory(directory, title) {
   var slug = buildFileSlug(title);
   var existingPaths = new Set(pages.map(page => page.path));
-  var childPath = `${stem}/${slug}${MARKDOWN_EXTENSION}`;
-  for (var counter = 2; existingPaths.has(childPath); counter++) childPath = `${stem}/${slug}-${counter}${MARKDOWN_EXTENSION}`;
-  return childPath;
+  var newPath = `${directory}/${slug}${MARKDOWN_EXTENSION}`;
+  for (var counter = 2; existingPaths.has(newPath); counter++) newPath = `${directory}/${slug}-${counter}${MARKDOWN_EXTENSION}`;
+  return newPath;
 }
 
-async function addChildPage(parentPath) {
-  var title = await openTitleDialog({ heading: 'Add child page', label: 'Title', describe: value => buildChildPath(parentPath, value) });
+function buildChildPath(parentPath, title) {
+  return buildPathInDirectory(parentPath.slice(0, -MARKDOWN_EXTENSION.length), title);
+}
+
+async function addPageToDirectory(directory, heading) {
+  var title = await openTitleDialog({ heading, label: 'Title', describe: value => buildPathInDirectory(directory, value) });
   if (!title) return;
-  var childPath = buildChildPath(parentPath, title);
+  var childPath = buildPathInDirectory(directory, title);
   try {
     await savePage(childPath, NEW_PAGE_TEMPLATE(title), 'POST');
   } catch (error) {
@@ -200,6 +297,42 @@ async function addChildPage(parentPath) {
   }
   await loadPages();
   location.hash = `#/edit/${encodeURIComponent(childPath)}`;
+}
+
+function addChildPage(parentPath) {
+  return addPageToDirectory(parentPath.slice(0, -MARKDOWN_EXTENSION.length), 'Add child page');
+}
+
+function showFolder(directory) {
+  stopGraphs();
+  currentPath = null;
+  currentFolder = directory;
+  renderTree();
+  var directories = buildDirectoryMap();
+  var entry = directories.get(directory) ?? { folders: new Set(), pages: [] };
+  var pageStems = new Set(entry.pages.map(stemOfPage));
+  var joinPath = name => `${directory}/${name}`;
+  var folders = [...entry.folders].filter(folder => !pageStems.has(folder)).sort();
+  var segments = directory.split('/');
+  var crumbs = segments.slice(0, -1).map((segment, index) => {
+    var ancestor = segments.slice(0, index + 1).join('/');
+    return `<a href="#/folder/${encodeURIComponent(ancestor)}">${escapeHtml(segment)}</a><span>&rsaquo;</span>`;
+  }).join('');
+  var folderItems = folders.map(folder => `<li class="folder-item"><a href="#/folder/${encodeURIComponent(joinPath(folder))}">${escapeHtml(folder)}/</a> <small>folder</small></li>`).join('');
+  var pageItems = [...entry.pages].sort((a, b) => a.title.localeCompare(b.title))
+    .map(page => `<li><a href="#/page/${encodeURIComponent(page.path)}">${escapeHtml(page.title)}</a> <small>${escapeHtml(page.path)}</small></li>`).join('');
+  setMain(`
+    <div class="toolbar">
+      <span class="path">${escapeHtml(directory)}/</span>
+      <button id="add-folder-page" class="primary">+ Add page</button>
+    </div>
+    <div class="page-scroll"><nav class="breadcrumb">${crumbs}<span class="current">${escapeHtml(segments[segments.length - 1])}</span></nav>
+      <div class="page-layout"><div class="page-content">
+        <h1 class="folder-title">${escapeHtml(segments[segments.length - 1])}</h1>
+        ${folderItems || pageItems ? `<ul class="folder-list">${folderItems}${pageItems}</ul>` : '<p class="muted">This folder has no pages yet.</p>'}
+      </div></div>
+    </div>`);
+  document.getElementById('add-folder-page').addEventListener('click', () => addPageToDirectory(directory, `Add page to ${directory}`));
 }
 
 function listFolders() {
@@ -293,6 +426,7 @@ function stopGraphs() {
 async function showPage(path, editing = false) {
   stopGraphs();
   currentPath = path;
+  currentFolder = null;
   renderTree();
   var page;
   try {
@@ -403,16 +537,7 @@ async function showPage(path, editing = false) {
       </div>
     </div></div>`);
   document.getElementById('edit').addEventListener('click', () => { location.hash = `#/edit/${encodeURIComponent(path)}`; });
-  document.getElementById('move').addEventListener('click', async () => {
-    var result = await openMoveDialog({ path, folders: listFolders(), childCount: countChildPages(path) });
-    if (!result) return;
-    await loadPages();
-    var updated = result.updatedPages.length;
-    var message = `Moved to ${result.path}.${updated ? ` Updated links in ${updated} page${updated === 1 ? '' : 's'}.` : ''}`;
-    var broken = result.newlyBrokenLinks.length ? ` Links now broken: ${result.newlyBrokenLinks.join(', ')}.` : '';
-    showToast(message + broken);
-    location.hash = `#/page/${encodeURIComponent(result.path)}`;
-  });
+  document.getElementById('move').addEventListener('click', () => startMove(path));
   document.getElementById('delete').addEventListener('click', async () => {
     var childCount = countChildPages(path);
     var childNote = childCount ? ` Its ${childCount} child page${childCount === 1 ? '' : 's'} will not be deleted.` : '';
@@ -690,6 +815,7 @@ function createGraph(canvas, data, options = {}) {
 async function showGraph() {
   stopGraphs();
   currentPath = null;
+  currentFolder = null;
   renderTree();
   var graph = await requestJson('/api/graph');
   var folders = [...new Set(graph.nodes.map(node => node.folder))].sort();
@@ -735,6 +861,7 @@ async function route() {
   var hash = location.hash || '#/graph';
   var [, kind, ...rest] = hash.split('/');
   var value = decodeURIComponent(rest.join('/'));
+  if (kind === 'folder' && value) return showFolder(value);
   if (kind === 'page' && value) return showPage(value, false);
   if (kind === 'edit' && value) return showPage(value, true);
   return showGraph();

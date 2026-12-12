@@ -19,7 +19,7 @@ async function requestJson(url, options) {
   return payload;
 }
 
-export function openMoveDialog({ path, folders, childCount = 0 }) {
+export function openMoveDialog({ path, folders, childCount = 0, suggestedPath = null }) {
   return new Promise(resolve => {
     var backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -48,7 +48,7 @@ export function openMoveDialog({ path, folders, childCount = 0 }) {
     var previewTimer = null;
     var requestCounter = 0;
     var preview = null;
-    input.value = path;
+    input.value = suggestedPath ?? path;
 
     function moveChildrenSelected() {
       return Boolean(childrenCheckbox && childrenCheckbox.checked);
@@ -149,7 +149,11 @@ export function openMoveDialog({ path, folders, childCount = 0 }) {
     });
 
     input.focus();
-    var extensionIndex = path.lastIndexOf('/') + 1;
-    input.setSelectionRange(extensionIndex, path.length - MARKDOWN_EXTENSION.length);
+    if (suggestedPath) {
+      refreshPreview();
+    } else {
+      var extensionIndex = path.lastIndexOf('/') + 1;
+      input.setSelectionRange(extensionIndex, path.length - MARKDOWN_EXTENSION.length);
+    }
   });
 }
