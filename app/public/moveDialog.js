@@ -19,7 +19,7 @@ async function requestJson(url, options) {
   return payload;
 }
 
-export function openMoveDialog({ path, folders }) {
+export function openMoveDialog({ path, folders, childCount = 0 }) {
   return new Promise(resolve => {
     var backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -29,6 +29,7 @@ export function openMoveDialog({ path, folders }) {
         <label for="move-path">New path <small>inside wikis/pages, ".md" is added if missing, end with "/" to keep the file name</small></label>
         <input id="move-path" list="move-folders" spellcheck="false">
         <datalist id="move-folders">${folders.map(folder => `<option value="${escapeText(folder)}/"></option>`).join('')}</datalist>
+        ${childCount ? `<label class="modal-check"><input type="checkbox" id="move-children" checked> Also move its ${childCount} child page${childCount === 1 ? '' : 's'} (the folder next to this page)</label>` : ''}
         <div class="modal-error" id="move-error" role="alert"></div>
         <div class="modal-impact" id="move-impact" hidden></div>
         <div class="modal-actions">
@@ -43,10 +44,15 @@ export function openMoveDialog({ path, folders }) {
     var errorElement = backdrop.querySelector('#move-error');
     var impactElement = backdrop.querySelector('#move-impact');
     var submitButton = backdrop.querySelector('#move-submit');
+    var childrenCheckbox = backdrop.querySelector('#move-children');
     var previewTimer = null;
     var requestCounter = 0;
     var preview = null;
     input.value = path;
+
+    function moveChildrenSelected() {
+      return Boolean(childrenCheckbox && childrenCheckbox.checked);
+    }
 
     function close(result) {
       document.removeEventListener('keydown', handleKeydown);
@@ -62,10 +68,10 @@ export function openMoveDialog({ path, folders }) {
       var parts = [];
       if (summary.affected.length) {
         var items = summary.affected.map(page => `<li>${escapeText(page.title)} <small>${escapeText(page.path)}, ${page.count} link${page.count === 1 ? '' : 's'}</small></li>`).join('');
-        parts.push(`<p><strong>${summary.affected.length} page${summary.affected.length === 1 ? '' : 's'}</strong> link to this page by path:</p><ul>${items}</ul>`);
+        parts.push(`<p><strong>${summary.affected.length} page${summary.affected.length === 1 ? '' : 's'}</strong> ${summary.affected.length === 1 ? 'links' : 'link'} to this page by path:</p><ul>${items}</ul>`);
       }
       if (summary.ownLinkCount) {
-        parts.push(`<p>This page has <strong>${summary.ownLinkCount} relative link${summary.ownLinkCount === 1 ? '' : 's'}</strong> that need adjusting for the new folder.</p>`);
+        parts.push(`<p>This page has <strong>${summary.ownLinkCount} relative link${summary.ownLinkCount === 1 ? '' : 's'}</strong> that ${summary.ownLinkCount === 1 ? 'needs' : 'need'} adjusting for the new location.</p>`);
       }
       if (!parts.length) {
         impactElement.innerHTML = '<p>No relative links need updating.</p>';
@@ -93,7 +99,7 @@ export function openMoveDialog({ path, folders }) {
         return;
       }
       try {
-        var summary = await requestJson(`/api/move-preview?from=${encodeURIComponent(path)}&to=${encodeURIComponent(target)}`);
+        var summary = await requestJson(`/api/move-preview?from=${encodeURIComponent(path)}&to=${encodeURIComponent(target)}&moveChildren=${moveChildrenSelected()}`);
         if (ticket !== requestCounter) return;
         if (summary.error) {
           errorElement.textContent = summary.error;
@@ -114,6 +120,7 @@ export function openMoveDialog({ path, folders }) {
       submitButton.disabled = true;
       previewTimer = setTimeout(refreshPreview, PREVIEW_DEBOUNCE_MS);
     });
+    childrenCheckbox?.addEventListener('change', refreshPreview);
     backdrop.querySelector('#move-cancel').addEventListener('click', () => close(null));
     backdrop.addEventListener('mousedown', event => {
       if (event.target === backdrop) close(null);
@@ -131,7 +138,7 @@ export function openMoveDialog({ path, folders }) {
         var result = await requestJson('/api/move', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ from: path, to: preview.target, updateLinks })
+          body: JSON.stringify({ from: path, to: preview.target, updateLinks, moveChildren: moveChildrenSelected() })
         });
         close(result);
       } catch (error) {

@@ -66,13 +66,13 @@ function rewriteMarkdownLinks(source, resolveNewTarget) {
   return { content, count };
 }
 
-function rewritePathWikiLinks(source, fromWithoutExtension, toWithoutExtension) {
+function rewritePathWikiLinks(source, renamedStems) {
   var count = 0;
-  var fromKey = normalizeKey(fromWithoutExtension);
   var content = mapOutsideCode(source, text => text.replace(WIKI_LINK_PATTERN, (whole, name, rest) => {
-    if (!name.includes('/') || normalizeKey(name) !== fromKey) return whole;
+    var renamed = name.includes('/') ? renamedStems.get(normalizeKey(name)) : undefined;
+    if (renamed === undefined) return whole;
     count += 1;
-    return `[[${toWithoutExtension}${rest}]]`;
+    return `[[${renamed}${rest}]]`;
   }));
   return { content, count };
 }
@@ -93,68 +93,93 @@ async function findParentConflict(rootDirectory, target) {
   return null;
 }
 
-export async function planMove(rootDirectory, index, from, to) {
+function stripExtension(pagePath) {
+  return pagePath.slice(0, -MARKDOWN_EXTENSION.length);
+}
+
+export async function planMove(rootDirectory, index, from, to, moveChildren = false) {
   var validationError = validateTargetPath(to);
   if (validationError) return { error: validationError };
   if (from === to) return { error: 'Choose a different path from the current one.' };
 
   var fromStats = await fs.stat(path.join(rootDirectory, from)).catch(() => null);
   if (!fromStats || !fromStats.isFile()) return { error: 'The page you are moving no longer exists.' };
-  var toStats = await fs.stat(path.join(rootDirectory, to)).catch(() => null);
-  if (toStats && toStats.ino !== fromStats.ino) return { error: 'A page or folder already exists at that path.' };
-  var conflict = await findParentConflict(rootDirectory, to);
-  if (conflict) return { error: `"${conflict}" is a page, not a folder.` };
 
-  var oldDirectory = path.posix.dirname(from);
-  var newDirectory = path.posix.dirname(to);
-  var fromWithoutExtension = from.slice(0, -MARKDOWN_EXTENSION.length);
-  var toWithoutExtension = to.slice(0, -MARKDOWN_EXTENSION.length);
+  var fromStem = stripExtension(from);
+  var toStem = stripExtension(to);
+  var descendants = index.pages.map(page => page.path).filter(pagePath => pagePath.startsWith(`${fromStem}/`));
+  var moves = new Map([[from, to]]);
+  if (moveChildren && descendants.length) {
+    if (to.startsWith(`${fromStem}/`) || from.startsWith(`${toStem}/`)) return { error: 'A page cannot be moved into its own child pages folder.' };
+    for (var descendant of descendants) moves.set(descendant, `${toStem}/${descendant.slice(fromStem.length + 1)}`);
+  }
 
-  var others = [];
+  for (var [source, destination] of moves) {
+    var sourceStats = await fs.stat(path.join(rootDirectory, source)).catch(() => null);
+    var destinationStats = await fs.stat(path.join(rootDirectory, destination)).catch(() => null);
+    if (!sourceStats) return { error: `${source} no longer exists.` };
+    if (destinationStats && destinationStats.ino !== sourceStats.ino) return { error: `A page or folder already exists at ${destination}.` };
+    var conflict = await findParentConflict(rootDirectory, destination);
+    if (conflict) return { error: `"${conflict}" is a page, not a folder.` };
+  }
+
+  var renamedStems = new Map([...moves].map(([source, destination]) => [normalizeKey(stripExtension(source)), stripExtension(destination)]));
+  var pages = [];
   for (var page of index.pages) {
-    if (page.path === from) continue;
-    var source = await fs.readFile(path.join(rootDirectory, page.path), 'utf8');
-    var pageDirectory = path.posix.dirname(page.path);
-    var markdown = rewriteMarkdownLinks(source, target => resolveInsideRoot(pageDirectory, target) === from ? path.posix.relative(pageDirectory, to) : null);
-    var wiki = rewritePathWikiLinks(markdown.content, fromWithoutExtension, toWithoutExtension);
-    var count = markdown.count + wiki.count;
-    if (count) others.push({ path: page.path, title: page.title, count, content: wiki.content });
-  }
-
-  var ownSource = await fs.readFile(path.join(rootDirectory, from), 'utf8');
-  var own = { count: 0, content: ownSource };
-  if (oldDirectory !== newDirectory) {
-    own = rewriteMarkdownLinks(ownSource, target => {
+    var oldPath = page.path;
+    var newPath = moves.get(oldPath) ?? oldPath;
+    var oldDirectory = path.posix.dirname(oldPath);
+    var newDirectory = path.posix.dirname(newPath);
+    var original = await fs.readFile(path.join(rootDirectory, oldPath), 'utf8');
+    var markdown = rewriteMarkdownLinks(original, target => {
       var absolute = resolveInsideRoot(oldDirectory, target);
-      return absolute === null ? null : path.posix.relative(newDirectory, absolute);
+      if (absolute === null) return null;
+      var relative = path.posix.relative(newDirectory, moves.get(absolute) ?? absolute);
+      return relative === path.posix.normalize(target) ? null : relative;
     });
+    var wiki = rewritePathWikiLinks(markdown.content, renamedStems);
+    pages.push({ path: oldPath, newPath, title: page.title, moved: moves.has(oldPath), count: markdown.count + wiki.count, content: wiki.content });
   }
-  return { error: null, from, to, others, own };
+  return { error: null, moves, pages, childCount: descendants.length };
 }
 
 export function summarizePlan(plan) {
   if (plan.error) return { error: plan.error };
+  var changed = plan.pages.filter(page => page.count);
   return {
     error: null,
-    affected: plan.others.map(({ path: pagePath, title, count }) => ({ path: pagePath, title, count })),
-    ownLinkCount: plan.own.count
+    affected: changed.filter(page => !page.moved).map(({ path: pagePath, title, count }) => ({ path: pagePath, title, count })),
+    ownLinkCount: changed.filter(page => page.moved).reduce((total, page) => total + page.count, 0),
+    movedCount: plan.moves.size,
+    childCount: plan.childCount
   };
 }
 
+async function removeEmptyDirectories(rootDirectory, sourcePaths) {
+  var directories = new Set();
+  for (var sourcePath of sourcePaths) {
+    var directory = path.posix.dirname(sourcePath);
+    while (directory !== '.') {
+      directories.add(directory);
+      directory = path.posix.dirname(directory);
+    }
+  }
+  var deepestFirst = [...directories].sort((a, b) => b.split('/').length - a.split('/').length);
+  for (var directory of deepestFirst) await fs.rmdir(path.join(rootDirectory, directory)).catch(() => {});
+}
+
 export async function performMove(rootDirectory, plan, updateLinks) {
-  var fromAbsolute = path.join(rootDirectory, plan.from);
-  var toAbsolute = path.join(rootDirectory, plan.to);
-  await fs.mkdir(path.dirname(toAbsolute), { recursive: true });
-  await fs.rename(fromAbsolute, toAbsolute);
+  for (var [source, destination] of plan.moves) {
+    await fs.mkdir(path.dirname(path.join(rootDirectory, destination)), { recursive: true });
+    await fs.rename(path.join(rootDirectory, source), path.join(rootDirectory, destination));
+  }
   var updatedPages = [];
-  if (!updateLinks) return updatedPages;
-  if (plan.own.count) {
-    await fs.writeFile(toAbsolute, plan.own.content, 'utf8');
-    updatedPages.push(plan.to);
+  if (updateLinks) {
+    for (var page of plan.pages.filter(candidate => candidate.count)) {
+      await fs.writeFile(path.join(rootDirectory, page.newPath), page.content, 'utf8');
+      updatedPages.push(page.newPath);
+    }
   }
-  for (var other of plan.others) {
-    await fs.writeFile(path.join(rootDirectory, other.path), other.content, 'utf8');
-    updatedPages.push(other.path);
-  }
+  await removeEmptyDirectories(rootDirectory, [...plan.moves.keys()]);
   return updatedPages;
 }
