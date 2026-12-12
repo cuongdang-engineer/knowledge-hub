@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 const MARKDOWN_EXTENSION = '.md';
+const LIST_ITEM_PATTERN = /^\s*-\s+(.+)$/;
 const MISSING_PREFIX = 'missing:';
 const WIKI_LINK_PATTERN = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g;
 const MARKDOWN_LINK_PATTERN = /\[[^\]]*\]\(([^)\s]+\.md)(?:#[^)]*)?\)/g;
@@ -13,22 +14,37 @@ export function normalizeKey(text) {
   return text.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+function stripQuotes(text) {
+  return text.trim().replace(/^['"]|['"]$/g, '');
+}
+
 export function parseFrontMatter(source) {
   var match = FRONT_MATTER_PATTERN.exec(source);
   if (!match) return { data: {}, body: source };
   var data = {};
+  var listKey = null;
   for (var line of match[1].split(/\r?\n/)) {
+    var listItem = LIST_ITEM_PATTERN.exec(line);
+    if (listItem && listKey) {
+      data[listKey] = [...toList(data[listKey]), stripQuotes(listItem[1])];
+      continue;
+    }
     var separator = line.indexOf(':');
     if (separator < 1) continue;
     var key = line.slice(0, separator).trim();
     var value = line.slice(separator + 1).trim();
+    listKey = value ? null : key;
     if (value.startsWith('[') && value.endsWith(']')) {
-      data[key] = value.slice(1, -1).split(',').map(item => item.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+      data[key] = value.slice(1, -1).split(',').map(stripQuotes).filter(Boolean);
     } else {
-      data[key] = value.replace(/^['"]|['"]$/g, '');
+      data[key] = stripQuotes(value);
     }
   }
   return { data, body: source.slice(match[0].length) };
+}
+
+export function toList(value) {
+  return Array.isArray(value) ? value : [value].filter(Boolean);
 }
 
 function extractTitle(data, body, relativePath) {
@@ -125,13 +141,7 @@ export async function buildWikiIndex(rootDirectory) {
     ...[...missingNodes.values()].map(node => ({ ...node, degree: degree.get(node.id) ?? 0 }))
   ];
 
-  var backlinks = new Map();
-  for (var link of links) {
-    if (!backlinks.has(link.target)) backlinks.set(link.target, []);
-    backlinks.get(link.target).push(link.source);
-  }
-
-  return { pages, nodes, links, backlinks, lookup };
+  return { pages, nodes, links, lookup };
 }
 
 export function searchPages(index, query) {

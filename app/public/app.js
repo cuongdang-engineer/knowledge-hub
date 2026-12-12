@@ -11,6 +11,9 @@ const FRONT_MATTER_PATTERN = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 const TITLE_PLACEHOLDER = '{{title}}';
 const DATE_PLACEHOLDER = '{{date}}';
 const SAVE_SHORTCUT_KEY = 's';
+const MARKDOWN_REFERENCE_PATTERN = /^\[([^\]]+)\]\((https?:\/\/[^\s]+)\)$/;
+const LABELLED_REFERENCE_PATTERN = /^(.*?)[\s:|-]*(https?:\/\/\S+)$/;
+const CLICK_MOVE_TOLERANCE_PX = 4;
 const SEARCH_DEBOUNCE_MS = 200;
 const FOLDER_COLORS = ['#3b6cf6', '#e0872b', '#2fa36b', '#b455d9', '#d9455f', '#2aa5b8', '#8a8f3a', '#7a63e0'];
 const ROOT_FOLDER_LABEL = '(root)';
@@ -306,7 +309,7 @@ function buildNewPageContent(title, template = null) {
   if (template && !template.content.includes(TITLE_PLACEHOLDER)) body = `# ${title}\n\n${body}`;
   if (!template) body = `# ${title}\n\n`;
   if (FRONT_MATTER_PATTERN.test(body)) return body;
-  return `---\ntitle: ${title}\ntags: []\ndate:\n---\n\n${body}`;
+  return `---\ntitle: ${title}\ntags: []\ndate:\nreferences:\n---\n\n${body}`;
 }
 
 async function loadTemplates() {
@@ -477,6 +480,30 @@ function stopGraphs() {
   localGraph = null;
 }
 
+function renderReference(reference) {
+  var markdownLink = MARKDOWN_REFERENCE_PATTERN.exec(reference);
+  var labelledLink = LABELLED_REFERENCE_PATTERN.exec(reference);
+  var [label, url] = markdownLink
+    ? [markdownLink[1], markdownLink[2]]
+    : [labelledLink?.[1].trim() || labelledLink?.[2], labelledLink?.[2]];
+  if (!url) return `<li>${escapeHtml(reference)}</li>`;
+  return `<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a></li>`;
+}
+
+function renderPageFooter(page, metadata) {
+  var tags = (page?.tags ?? []).map(tag => `<span>#${escapeHtml(tag)}</span>`).join('');
+  var references = metadata.references.map(renderReference).join('');
+  return `<footer class="page-footer">
+    <dl>
+      <dt>Title</dt><dd>${escapeHtml(page?.title ?? '')}</dd>
+      <dt>Tags</dt><dd class="tags">${tags || '<span class="muted">None</span>'}</dd>
+      <dt>Date</dt><dd>${escapeHtml(metadata.date) || '<span class="muted">Not set</span>'}</dd>
+    </dl>
+    <h3>References</h3>
+    ${references ? `<ul>${references}</ul>` : '<p class="muted">None yet. Press Edit and add links under <code>references:</code> at the top of the page.</p>'}
+  </footer>`;
+}
+
 async function showPage(path, editing = false) {
   stopGraphs();
   currentPath = path;
@@ -491,8 +518,6 @@ async function showPage(path, editing = false) {
   }
   editorState = { path, original: page.content, dirty: false, flush: null, renameToTitle: null };
   var meta = pages.find(item => item.path === path);
-  var tags = (meta?.tags ?? []).map(tag => `<span>#${escapeHtml(tag)}</span>`).join('');
-  var backlinks = page.backlinks.map(link => `<li><a href="#/page/${encodeURIComponent(link.path)}">${escapeHtml(link.title)}</a></li>`).join('');
 
   if (editing) {
     setMain(`
@@ -595,10 +620,8 @@ async function showPage(path, editing = false) {
       <button id="delete">Delete</button>
     </div>
     <div class="page-scroll"><div class="page-frame"><div class="page-layout">
-      <div class="page-content"><article class="markdown" id="content">${renderMarkdown(page.content)}</article></div>
+      <div class="page-content"><article class="markdown" id="content">${renderMarkdown(page.content)}</article>${renderPageFooter(meta, page.metadata)}</div>
       <div class="page-side">
-        ${tags ? `<div class="side-box tags"><h4>Tags</h4>${tags}</div>` : ''}
-        <div class="side-box"><h4>Backlinks</h4>${backlinks ? `<ul>${backlinks}</ul>` : '<span class="muted">None yet</span>'}</div>
         <div class="side-box"><h4>Local graph</h4><canvas id="local-graph"></canvas></div>
       </div>
     </div></div></div>`);
@@ -667,6 +690,11 @@ async function createPage(rawName, template = null) {
   location.hash = `#/edit/${encodeURIComponent(path)}`;
 }
 
+function openGraphNode(node) {
+  if (node.missing) createPageFromMissingLink(node.title);
+  else location.hash = `#/page/${encodeURIComponent(node.id)}`;
+}
+
 async function showLocalGraph(path) {
   var canvas = document.getElementById('local-graph');
   if (!canvas) return;
@@ -678,7 +706,7 @@ async function showLocalGraph(path) {
   }
   var nodes = graph.nodes.filter(node => neighborIds.has(node.id)).map(node => ({ ...node }));
   var links = graph.links.filter(link => neighborIds.has(link.source) && neighborIds.has(link.target)).map(link => ({ ...link }));
-  localGraph = createGraph(canvas, { nodes, links }, { focusId: path, compact: true });
+  localGraph = createGraph(canvas, { nodes, links }, { focusId: path, compact: true, onNodeClick: node => { if (node.id !== path) openGraphNode(node); } });
 }
 
 function createGraph(canvas, data, options = {}) {
@@ -804,7 +832,7 @@ function createGraph(canvas, data, options = {}) {
   canvas.addEventListener('mousedown', event => {
     var node = findNodeAt(event.clientX, event.clientY);
     if (node) {
-      dragged = { node, moved: false };
+      dragged = { node, moved: false, startX: event.clientX, startY: event.clientY };
       simulation.alphaTarget(0.3).restart();
     } else {
       panning = { x: event.clientX, y: event.clientY, originX: transform.x, originY: transform.y };
@@ -816,6 +844,7 @@ function createGraph(canvas, data, options = {}) {
 
   function moveHandler(event) {
     if (dragged) {
+      if (!dragged.moved && Math.hypot(event.clientX - dragged.startX, event.clientY - dragged.startY) < CLICK_MOVE_TOLERANCE_PX) return;
       var point = toWorld(event.clientX, event.clientY);
       dragged.node.fx = point.x;
       dragged.node.fy = point.y;
@@ -910,10 +939,7 @@ async function showGraph() {
     var connectedMissing = new Set(keptLinks.flatMap(link => [link.source, link.target]));
     var finalNodes = kept.filter(node => !node.missing || connectedMissing.has(node.id));
     activeGraph = createGraph(canvas, { nodes: finalNodes, links: keptLinks }, {
-      onNodeClick: node => {
-        if (node.missing) createPageFromMissingLink(node.title);
-        else location.hash = `#/page/${encodeURIComponent(node.id)}`;
-      }
+      onNodeClick: openGraphNode
     });
   };
   for (var control of [folderFilter, tagFilter, missingToggle]) control.addEventListener('change', rebuild);

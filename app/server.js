@@ -2,7 +2,7 @@ import http from 'node:http';
 import { promises as fs, watch } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildWikiIndex, searchPages, normalizeKey } from './lib/wikiIndex.js';
+import { buildWikiIndex, searchPages, normalizeKey, parseFrontMatter, toList } from './lib/wikiIndex.js';
 import { planMove, performMove, summarizePlan } from './lib/pageMover.js';
 import { findPagePathByName, buildDuplicateNameMessage } from './public/pageNaming.js';
 
@@ -192,10 +192,10 @@ async function handleApi(request, response, url) {
   if (method === 'GET') {
     try {
       var content = await fs.readFile(absolutePath, 'utf8');
-      var backlinkPaths = wikiIndex.backlinks.get(relativePath) ?? [];
-      var backlinks = backlinkPaths.map(findPage).filter(Boolean).map(describePage);
       var outgoing = wikiIndex.links.filter(link => link.source === relativePath).map(link => link.target);
-      return sendJson(response, 200, { path: relativePath, content, backlinks, outgoing });
+      var { data } = parseFrontMatter(content);
+      var metadata = { date: data.date ?? '', references: toList(data.references) };
+      return sendJson(response, 200, { path: relativePath, content, metadata, outgoing });
     } catch (error) {
       if (error.code === 'ENOENT') return sendError(response, 404, 'page not found');
       throw error;
