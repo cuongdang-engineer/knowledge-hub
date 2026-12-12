@@ -15,6 +15,7 @@ Open http://localhost:4000. Use `PORT=5000 npm start` to change the port. The se
 ## Writing notes
 
 - Any `.md` file under `wikis/pages/` is a page, in any depth of subfolders.
+- File names are unique across all folders when you create, move or rename in the UI. Case, spaces and punctuation are ignored, so `Kafka Producer` and `kafka-producer` are the same name.
 - Title comes from front matter `title:`, else the first `# heading`, else the file name.
 - Link pages with `[[Title]]`, `[[Title|label]]` or a relative link such as `[x](../redis/caching.md)`.
 - Tags: front matter `tags: [java, redis]` or inline `#tag`.

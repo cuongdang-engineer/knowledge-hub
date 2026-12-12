@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { normalizeKey } from './wikiIndex.js';
+import { buildNameKey, findPagePathByName, buildDuplicateNameMessage } from '../public/pageNaming.js';
 
 const MARKDOWN_EXTENSION = '.md';
 const MAX_PATH_LENGTH = 200;
@@ -104,6 +105,9 @@ export async function planMove(rootDirectory, index, from, to) {
 
   var fromStats = await fs.stat(path.join(rootDirectory, from)).catch(() => null);
   if (!fromStats || !fromStats.isFile()) return { error: 'The page you are moving no longer exists.' };
+
+  var duplicatePath = buildNameKey(from) === buildNameKey(to) ? null : findPagePathByName(index.pages.map(page => page.path), to, from);
+  if (duplicatePath) return { error: buildDuplicateNameMessage(duplicatePath) };
 
   var moves = new Map([[from, to]]);
 

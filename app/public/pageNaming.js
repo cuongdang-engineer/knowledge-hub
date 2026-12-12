@@ -16,6 +16,20 @@ export function buildFileStem(title) {
     .replace(EDGE_DASHES_PATTERN, '');
 }
 
+export function buildNameKey(pagePath) {
+  var stem = pagePath.split('/').pop().replace(/\.md$/i, '');
+  return buildFileStem(stem) || stem.trim().toLowerCase();
+}
+
+export function findPagePathByName(pagePaths, targetPath, ignoredPath = null) {
+  var nameKey = buildNameKey(targetPath);
+  return pagePaths.find(pagePath => pagePath !== ignoredPath && buildNameKey(pagePath) === nameKey) ?? null;
+}
+
+export function buildDuplicateNameMessage(existingPath) {
+  return `A page with this name already exists: ${existingPath}`;
+}
+
 export function buildRenamedPath(pagePath, title) {
   var segments = pagePath.split('/');
   var currentStem = segments.pop().slice(0, -MARKDOWN_EXTENSION.length);

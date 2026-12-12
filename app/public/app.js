@@ -4,7 +4,7 @@ import { attachSlashMenu } from '/slashMenu.js';
 import { attachTableEditor } from '/tableEditor.js';
 import { openMoveDialog } from '/moveDialog.js';
 import { openTitleDialog } from '/titleDialog.js';
-import { buildRenamedPath } from '/pageNaming.js';
+import { buildRenamedPath, findPagePathByName, buildDuplicateNameMessage } from '/pageNaming.js';
 import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide } from 'd3-force';
 
 const FRONT_MATTER_PATTERN = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
@@ -192,9 +192,9 @@ async function renameFileToMatchTitle(pagePath, titleAtOpen) {
   if (!page || page.title === titleAtOpen) return null;
   var targetPath = buildRenamedPath(pagePath, page.title);
   if (!targetPath) return null;
-  var taken = pages.some(item => item.path !== pagePath && item.path.toLowerCase() === targetPath.toLowerCase());
-  if (taken) {
-    showToast(`Title saved, but the file was not renamed: ${targetPath} already exists.`);
+  var duplicatePath = findExistingPagePath(targetPath, pagePath);
+  if (duplicatePath) {
+    showToast(`Title saved, but the file was not renamed. ${buildDuplicateNameMessage(duplicatePath)}`);
     return null;
   }
   try {
@@ -317,16 +317,32 @@ async function loadTemplates() {
   }
 }
 
+function findExistingPagePath(targetPath, ignoredPath = null) {
+  return findPagePathByName(pages.map(page => page.path), targetPath, ignoredPath);
+}
+
+function describeNameConflict(targetPath) {
+  var duplicatePath = findExistingPagePath(targetPath);
+  return duplicatePath ? buildDuplicateNameMessage(duplicatePath) : null;
+}
+
 function buildPathInDirectory(directory, title) {
-  var slug = buildFileSlug(title);
-  var existingPaths = new Set(pages.map(page => page.path));
-  var newPath = `${directory}/${slug}${MARKDOWN_EXTENSION}`;
-  for (var counter = 2; existingPaths.has(newPath); counter++) newPath = `${directory}/${slug}-${counter}${MARKDOWN_EXTENSION}`;
-  return newPath;
+  return `${directory}/${buildFileSlug(title)}${MARKDOWN_EXTENSION}`;
+}
+
+function buildPathFromName(name) {
+  return `${name.trim().replace(/\.md$/, '')}${MARKDOWN_EXTENSION}`;
 }
 
 async function addPageToDirectory(directory, heading) {
-  var answer = await openTitleDialog({ heading, label: 'Title', describe: value => buildPathInDirectory(directory, value), templates: await loadTemplates() });
+  await loadPages();
+  var answer = await openTitleDialog({
+    heading,
+    label: 'Title',
+    describe: value => buildPathInDirectory(directory, value),
+    validate: value => describeNameConflict(buildPathInDirectory(directory, value)),
+    templates: await loadTemplates()
+  });
   if (!answer) return;
   var { title, template } = answer;
   var childPath = buildPathInDirectory(directory, title);
@@ -621,10 +637,14 @@ function buildFileSlug(title) {
 }
 
 async function createPageFromMissingLink(title) {
-  var slug = buildFileSlug(title);
-  var existingPaths = new Set(pages.map(page => page.path));
-  var path = `${MISSING_LINK_FOLDER}/${slug}.md`;
-  for (var counter = 2; existingPaths.has(path); counter++) path = `${MISSING_LINK_FOLDER}/${slug}-${counter}.md`;
+  await loadPages();
+  var path = buildPathInDirectory(MISSING_LINK_FOLDER, title);
+  var existingPath = findExistingPagePath(path);
+  if (existingPath) {
+    showToast(buildDuplicateNameMessage(existingPath));
+    location.hash = `#/page/${encodeURIComponent(existingPath)}`;
+    return;
+  }
   try {
     await savePage(path, buildNewPageContent(title.trim()), 'POST');
   } catch (error) {
@@ -636,17 +656,14 @@ async function createPageFromMissingLink(title) {
 }
 
 async function createPage(rawName, template = null) {
-  var name = rawName.trim().replace(/\.md$/, '');
-  if (!name) return;
-  var path = `${name}.md`;
-  var title = name.split('/').pop();
+  var path = buildPathFromName(rawName);
+  var title = path.slice(0, -MARKDOWN_EXTENSION.length).split('/').pop();
+  if (!title) return;
   try {
     await savePage(path, buildNewPageContent(title, template), 'POST');
   } catch (error) {
-    if (!/exists/.test(error.message)) {
-      alert(error.message);
-      return;
-    }
+    alert(error.message);
+    return;
   }
   await loadPages();
   location.hash = `#/edit/${encodeURIComponent(path)}`;
@@ -943,10 +960,12 @@ window.addEventListener('beforeunload', () => {
 });
 
 document.getElementById('new-page').addEventListener('click', async () => {
+  await loadPages();
   var answer = await openTitleDialog({
     heading: 'New page',
     label: 'Name (use folder/name to place it in a folder)',
-    describe: value => `${value.replace(/\.md$/, '')}${MARKDOWN_EXTENSION}`,
+    describe: buildPathFromName,
+    validate: value => describeNameConflict(buildPathFromName(value)),
     templates: await loadTemplates()
   });
   if (answer) createPage(answer.title, answer.template);

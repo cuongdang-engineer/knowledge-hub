@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildWikiIndex, searchPages, normalizeKey } from './lib/wikiIndex.js';
 import { planMove, performMove, summarizePlan } from './lib/pageMover.js';
+import { findPagePathByName, buildDuplicateNameMessage } from './public/pageNaming.js';
 
 const APP_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const WIKIS_ROOT = path.resolve(APP_DIRECTORY, '..', 'wikis');
@@ -204,7 +205,10 @@ async function handleApi(request, response, url) {
     var payload = JSON.parse(await readRequestBody(request));
     if (typeof payload.content !== 'string') return sendError(response, 400, 'content must be a string');
     var exists = await fs.access(absolutePath).then(() => true, () => false);
-    if (method === 'POST' && exists) return sendError(response, 409, 'page already exists');
+    if (method === 'POST') {
+      var duplicatePath = exists ? relativePath : findPagePathByName(wikiIndex.pages.map(page => page.path), relativePath);
+      if (duplicatePath) return sendError(response, 409, buildDuplicateNameMessage(duplicatePath));
+    }
     await fs.mkdir(path.dirname(absolutePath), { recursive: true });
     await fs.writeFile(absolutePath, payload.content, 'utf8');
     await refreshIndex();
