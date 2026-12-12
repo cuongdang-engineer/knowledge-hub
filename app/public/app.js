@@ -4,10 +4,12 @@ import { attachSlashMenu } from '/slashMenu.js';
 import { attachTableEditor } from '/tableEditor.js';
 import { openMoveDialog } from '/moveDialog.js';
 import { openTitleDialog } from '/titleDialog.js';
+import { buildRenamedPath } from '/pageNaming.js';
 import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide } from 'd3-force';
 
 const FRONT_MATTER_PATTERN = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
-const NEW_PAGE_TEMPLATE = title => `# ${title}\n\n`;
+const TITLE_PLACEHOLDER = '{{title}}';
+const DATE_PLACEHOLDER = '{{date}}';
 const SAVE_SHORTCUT_KEY = 's';
 const SEARCH_DEBOUNCE_MS = 200;
 const FOLDER_COLORS = ['#3b6cf6', '#e0872b', '#2fa36b', '#b455d9', '#d9455f', '#2aa5b8', '#8a8f3a', '#7a63e0'];
@@ -38,6 +40,7 @@ var slashMenu = null;
 var tableEditor = null;
 var currentFolder = null;
 var draggedPagePath = null;
+var restoreCaret = null;
 var collapsedTreeKeys = new Set(JSON.parse(localStorage.getItem(COLLAPSED_STORAGE_KEY) ?? '[]'));
 
 marked.use({
@@ -193,6 +196,43 @@ async function startMove(pagePath, suggestedPath = null) {
   else route();
 }
 
+async function renameFileToMatchTitle(pagePath, titleAtOpen) {
+  await loadPages();
+  var page = pages.find(item => item.path === pagePath);
+  if (!page || page.title === titleAtOpen) return null;
+  var targetPath = buildRenamedPath(pagePath, page.title);
+  if (!targetPath) return null;
+  var taken = pages.some(item => item.path !== pagePath && item.path.toLowerCase() === targetPath.toLowerCase());
+  if (taken) {
+    showToast(`Title saved, but the file was not renamed: ${targetPath} already exists.`);
+    return null;
+  }
+  try {
+    var result = await requestJson('/api/move', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: pagePath, to: targetPath, updateLinks: true, moveChildren: true })
+    });
+  } catch (error) {
+    showToast(`Title saved, but the file was not renamed: ${error.message}`);
+    return null;
+  }
+  await loadPages();
+  showToast(`Renamed file to ${result.path}.`);
+  return result.path;
+}
+
+function remapHashAfterRename(hash, oldPath, newPath) {
+  var [, kind, ...rest] = hash.split('/');
+  if (kind !== 'page' && kind !== 'edit') return hash;
+  var target = decodeURIComponent(rest.join('/'));
+  var oldStem = oldPath.slice(0, -MARKDOWN_EXTENSION.length);
+  var newStem = newPath.slice(0, -MARKDOWN_EXTENSION.length);
+  if (target === oldPath) return `#/${kind}/${encodeURIComponent(newPath)}`;
+  if (target.startsWith(`${oldStem}/`)) return `#/${kind}/${encodeURIComponent(newStem + target.slice(oldStem.length))}`;
+  return hash;
+}
+
 function dropPageOnDirectory(pagePath, directory) {
   var fileName = pagePath.split('/').pop();
   var suggestedPath = directory ? `${directory}/${fileName}` : fileName;
@@ -277,6 +317,21 @@ function countChildPages(pagePath) {
   return pages.filter(page => page.path.startsWith(prefix)).length;
 }
 
+function buildNewPageContent(title, template = null) {
+  if (!template) return `# ${title}\n\n`;
+  var today = new Date().toLocaleDateString('en-CA');
+  var body = template.content.split(TITLE_PLACEHOLDER).join(title).split(DATE_PLACEHOLDER).join(today);
+  return template.content.includes(TITLE_PLACEHOLDER) ? body : `# ${title}\n\n${body}`;
+}
+
+async function loadTemplates() {
+  try {
+    return (await requestJson('/api/templates')).templates;
+  } catch {
+    return [];
+  }
+}
+
 function buildPathInDirectory(directory, title) {
   var slug = buildFileSlug(title);
   var existingPaths = new Set(pages.map(page => page.path));
@@ -290,11 +345,12 @@ function buildChildPath(parentPath, title) {
 }
 
 async function addPageToDirectory(directory, heading) {
-  var title = await openTitleDialog({ heading, label: 'Title', describe: value => buildPathInDirectory(directory, value) });
-  if (!title) return;
+  var answer = await openTitleDialog({ heading, label: 'Title', describe: value => buildPathInDirectory(directory, value), templates: await loadTemplates() });
+  if (!answer) return;
+  var { title, template } = answer;
   var childPath = buildPathInDirectory(directory, title);
   try {
-    await savePage(childPath, NEW_PAGE_TEMPLATE(title), 'POST');
+    await savePage(childPath, buildNewPageContent(title, template), 'POST');
   } catch (error) {
     alert(error.message);
     return;
@@ -441,7 +497,7 @@ async function showPage(path, editing = false) {
     setMain(`<div class="empty">Cannot open <code>${escapeHtml(path)}</code>: ${escapeHtml(error.message)}</div>`);
     return;
   }
-  editorState = { path, original: page.content, dirty: false, flush: null };
+  editorState = { path, original: page.content, dirty: false, flush: null, renameToTitle: null };
   var meta = pages.find(item => item.path === path);
   var tags = (meta?.tags ?? []).map(tag => `<span>#${escapeHtml(tag)}</span>`).join('');
   var breadcrumb = page.ancestors.length
@@ -498,8 +554,21 @@ async function showPage(path, editing = false) {
       clearTimeout(autosaveTimer);
       autosaveTimer = setTimeout(save, AUTOSAVE_DELAY_MS);
     };
+    var titleAtOpen = meta?.title;
     editorState.flush = save;
     editorState.getContent = () => textarea.value;
+    editorState.renameToTitle = async () => {
+      var renamedPath = await renameFileToMatchTitle(path, titleAtOpen);
+      titleAtOpen = pages.find(item => item.path === (renamedPath ?? path))?.title ?? titleAtOpen;
+      return renamedPath;
+    };
+    var saveAndRename = async () => {
+      if (!(await save())) return;
+      var renamedPath = await editorState.renameToTitle();
+      if (!renamedPath) return;
+      restoreCaret = { start: textarea.selectionStart, end: textarea.selectionEnd };
+      location.hash = `#/edit/${encodeURIComponent(renamedPath)}`;
+    };
 
     textarea.addEventListener('input', () => {
       editorState.dirty = textarea.value !== editorState.original;
@@ -511,18 +580,24 @@ async function showPage(path, editing = false) {
         showStatus('saved');
       }
     });
-    document.getElementById('save').addEventListener('click', save);
+    document.getElementById('save').addEventListener('click', saveAndRename);
     document.getElementById('cancel-edit').addEventListener('click', async () => {
-      if (await save()) location.hash = `#/page/${encodeURIComponent(path)}`;
+      if (!(await save())) return;
+      var renamedPath = await editorState.renameToTitle();
+      location.hash = `#/page/${encodeURIComponent(renamedPath ?? path)}`;
     });
     textarea.addEventListener('keydown', event => {
       if ((event.metaKey || event.ctrlKey) && event.key === SAVE_SHORTCUT_KEY) {
         event.preventDefault();
-        save();
+        saveAndRename();
       }
     });
     slashMenu = attachSlashMenu(textarea, { getPages: () => pages, uploadImage });
     tableEditor = attachTableEditor(textarea);
+    if (restoreCaret) {
+      textarea.setSelectionRange(restoreCaret.start, restoreCaret.end);
+      restoreCaret = null;
+    }
     textarea.focus();
     return;
   }
@@ -585,7 +660,7 @@ async function createPageFromMissingLink(title) {
   var path = `${MISSING_LINK_FOLDER}/${slug}.md`;
   for (var counter = 2; existingPaths.has(path); counter++) path = `${MISSING_LINK_FOLDER}/${slug}-${counter}.md`;
   try {
-    await savePage(path, NEW_PAGE_TEMPLATE(title.trim()), 'POST');
+    await savePage(path, buildNewPageContent(title.trim()), 'POST');
   } catch (error) {
     alert(error.message);
     return;
@@ -594,13 +669,13 @@ async function createPageFromMissingLink(title) {
   location.hash = `#/edit/${encodeURIComponent(path)}`;
 }
 
-async function createPage(rawName) {
+async function createPage(rawName, template = null) {
   var name = rawName.trim().replace(/\.md$/, '');
   if (!name) return;
   var path = `${name}.md`;
   var title = name.split('/').pop();
   try {
-    await savePage(path, NEW_PAGE_TEMPLATE(title), 'POST');
+    await savePage(path, buildNewPageContent(title, template), 'POST');
   } catch (error) {
     if (!/exists/.test(error.message)) {
       alert(error.message);
@@ -884,7 +959,10 @@ window.addEventListener('hashchange', async () => {
       return;
     }
   }
+  var leavingEditor = editorState;
   editorState = null;
+  var renamedPath = await leavingEditor?.renameToTitle?.();
+  if (renamedPath) history.replaceState(null, '', remapHashAfterRename(location.hash, leavingEditor.path, renamedPath));
   lastHash = location.hash;
   route();
 });
@@ -899,9 +977,14 @@ window.addEventListener('beforeunload', () => {
   });
 });
 
-document.getElementById('new-page').addEventListener('click', () => {
-  var name = prompt('New page name (use folder/name to place it in a folder):');
-  if (name) createPage(name);
+document.getElementById('new-page').addEventListener('click', async () => {
+  var answer = await openTitleDialog({
+    heading: 'New page',
+    label: 'Name (use folder/name to place it in a folder)',
+    describe: value => `${value.replace(/\.md$/, '')}${MARKDOWN_EXTENSION}`,
+    templates: await loadTemplates()
+  });
+  if (answer) createPage(answer.title, answer.template);
 });
 
 function escapeRegExp(text) {

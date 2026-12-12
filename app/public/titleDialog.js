@@ -1,8 +1,10 @@
+const TEMPLATE_STORAGE_KEY = 'lastTemplateName';
+
 function escapeText(text) {
   return text.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 }
 
-export function openTitleDialog({ heading, label, describe }) {
+export function openTitleDialog({ heading, label, describe, templates = [] }) {
   return new Promise(resolve => {
     var backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -12,6 +14,8 @@ export function openTitleDialog({ heading, label, describe }) {
         <label for="title-input">${escapeText(label)}</label>
         <input id="title-input" spellcheck="false">
         <div class="modal-hint" id="title-hint"></div>
+        ${templates.length ? `<label for="template-select">Template</label>
+        <select id="template-select"><option value="">Blank</option>${templates.map(template => `<option value="${escapeText(template.name)}">${escapeText(template.name)}</option>`).join('')}</select>` : ''}
         <div class="modal-actions">
           <button type="button" id="title-cancel">Cancel</button>
           <button type="submit" id="title-submit" class="primary" disabled>Create</button>
@@ -21,6 +25,11 @@ export function openTitleDialog({ heading, label, describe }) {
     var input = backdrop.querySelector('#title-input');
     var hint = backdrop.querySelector('#title-hint');
     var submit = backdrop.querySelector('#title-submit');
+    var templateSelect = backdrop.querySelector('#template-select');
+    if (templateSelect) {
+      var lastTemplateName = localStorage.getItem(TEMPLATE_STORAGE_KEY) ?? '';
+      if (templates.some(template => template.name === lastTemplateName)) templateSelect.value = lastTemplateName;
+    }
 
     function close(result) {
       document.removeEventListener('keydown', handleKeydown);
@@ -44,7 +53,10 @@ export function openTitleDialog({ heading, label, describe }) {
     backdrop.querySelector('form').addEventListener('submit', event => {
       event.preventDefault();
       var title = input.value.trim();
-      if (title) close(title);
+      if (!title) return;
+      var template = templates.find(candidate => candidate.name === templateSelect?.value) ?? null;
+      if (templateSelect) localStorage.setItem(TEMPLATE_STORAGE_KEY, templateSelect.value);
+      close({ title, template });
     });
     document.addEventListener('keydown', handleKeydown);
     input.focus();

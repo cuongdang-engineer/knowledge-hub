@@ -21,6 +21,7 @@ const VENDOR_FILES = {
   '/vendor/d3-quadtree.js': 'd3-quadtree/dist/d3-quadtree.mjs',
   '/vendor/d3-timer.js': 'd3-timer/dist/d3-timer.mjs'
 };
+const TEMPLATES_DIRECTORY = path.join(WIKIS_ROOT, 'templates');
 const ASSETS_URL_PREFIX = '/assets/';
 const ASSETS_DIRECTORY = path.join(WIKIS_ROOT, 'assets');
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
@@ -142,6 +143,17 @@ function isValidSourcePath(relativePath) {
   return typeof relativePath === 'string' && resolveWikiPath(relativePath) !== null;
 }
 
+async function handleListTemplates(response) {
+  var entries = await fs.readdir(TEMPLATES_DIRECTORY).catch(() => []);
+  var templateFiles = entries.filter(entry => entry.endsWith(MARKDOWN_EXTENSION) && !entry.startsWith('.')).sort((a, b) => a.localeCompare(b));
+  var templates = [];
+  for (var fileName of templateFiles) {
+    var content = await fs.readFile(path.join(TEMPLATES_DIRECTORY, fileName), 'utf8');
+    templates.push({ name: fileName.slice(0, -MARKDOWN_EXTENSION.length), content });
+  }
+  return sendJson(response, 200, { templates });
+}
+
 async function handleMovePreview(response, url) {
   var from = url.searchParams.get('from');
   var to = url.searchParams.get('to');
@@ -180,6 +192,7 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, { path: resolved ?? null });
   }
   if (route === '/api/upload' && method === 'POST') return handleUpload(request, response, url);
+  if (route === '/api/templates' && method === 'GET') return handleListTemplates(response);
   if (route === '/api/move-preview' && method === 'GET') return handleMovePreview(response, url);
   if (route === '/api/move' && method === 'POST') return handleMove(request, response);
   if (route !== '/api/page') return sendError(response, 404, 'not found');
