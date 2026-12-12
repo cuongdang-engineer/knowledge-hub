@@ -592,7 +592,6 @@ async function showPage(path, editing = false) {
     <div class="toolbar">
       <span class="path">${escapeHtml(path)}</span>
       <button id="edit">Edit</button>
-      <button id="move">Move</button>
       <button id="delete">Delete</button>
     </div>
     <div class="page-scroll"><div class="page-frame"><div class="page-layout">
@@ -604,7 +603,6 @@ async function showPage(path, editing = false) {
       </div>
     </div></div></div>`);
   document.getElementById('edit').addEventListener('click', () => { location.hash = `#/edit/${encodeURIComponent(path)}`; });
-  document.getElementById('move').addEventListener('click', () => startMove(path));
   document.getElementById('delete').addEventListener('click', async () => {
     if (!confirm(`Delete ${path}? This cannot be undone.`)) return;
     await requestJson(`/api/page?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
