@@ -1,3 +1,6 @@
 node_modules/
 .DS_Store
-wikis/
+wikis/pages/*
+!wikis/pages/.gitkeep
+wikis/assets/*
+!wikis/assets/.gitkeep
