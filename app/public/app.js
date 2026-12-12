@@ -549,6 +549,7 @@ async function showPage(path, editing = false) {
   for (var addButton of mainElement.querySelectorAll('[data-add-child]')) addButton.addEventListener('click', () => addChildPage(path));
   document.getElementById('content').addEventListener('click', handleContentClick);
   buildToc(document.getElementById('content'));
+  applyPageHighlight(searchInput.value);
   showLocalGraph(path);
 }
 
@@ -896,22 +897,86 @@ document.getElementById('new-page').addEventListener('click', () => {
   if (name) createPage(name);
 });
 
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function highlightHtml(text, term) {
+  if (!term) return escapeHtml(text);
+  return text.split(new RegExp(`(${escapeRegExp(term)})`, 'gi'))
+    .map((piece, index) => (index % 2 === 1 ? `<mark class="search-hit">${escapeHtml(piece)}</mark>` : escapeHtml(piece)))
+    .join('');
+}
+
+function clearPageHighlight() {
+  for (var mark of document.querySelectorAll('#content mark.search-hit')) mark.replaceWith(document.createTextNode(mark.textContent));
+  document.getElementById('content')?.normalize();
+  document.getElementById('highlight-bar')?.remove();
+}
+
+function applyPageHighlight(term) {
+  var content = document.getElementById('content');
+  if (!content) return;
+  clearPageHighlight();
+  var needle = term.trim();
+  if (!needle) return;
+  var pattern = new RegExp(escapeRegExp(needle), 'gi');
+  var walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, {
+    acceptNode: node => (node.parentElement.closest('.toc-inline') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+  });
+  var textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  var matchCount = 0;
+  for (var node of textNodes) {
+    var text = node.nodeValue;
+    var matches = [...text.matchAll(pattern)];
+    if (!matches.length) continue;
+    var fragment = document.createDocumentFragment();
+    var position = 0;
+    for (var match of matches) {
+      fragment.append(text.slice(position, match.index));
+      var mark = document.createElement('mark');
+      mark.className = 'search-hit';
+      mark.textContent = match[0];
+      fragment.append(mark);
+      position = match.index + match[0].length;
+      matchCount += 1;
+    }
+    fragment.append(text.slice(position));
+    node.replaceWith(fragment);
+  }
+  if (!matchCount) return;
+  var bar = document.createElement('div');
+  bar.id = 'highlight-bar';
+  bar.innerHTML = `<span>${matchCount} match${matchCount === 1 ? '' : 'es'} for <strong>${escapeHtml(needle)}</strong> on this page</span><button type="button">Clear</button>`;
+  bar.querySelector('button').addEventListener('click', clearSearch);
+  content.parentElement.prepend(bar);
+  content.querySelector('mark.search-hit').scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+function clearSearch() {
+  searchInput.value = '';
+  searchResultsElement.hidden = true;
+  treeElement.hidden = false;
+  clearPageHighlight();
+}
+
 var searchTimer = null;
 searchInput.addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(async () => {
     var query = searchInput.value.trim();
     if (!query) {
-      searchResultsElement.hidden = true;
-      treeElement.hidden = false;
+      clearSearch();
       return;
     }
     var { results } = await requestJson(`/api/search?q=${encodeURIComponent(query)}`);
     searchResultsElement.innerHTML = results.length
-      ? results.map(result => `<a href="#/page/${encodeURIComponent(result.path)}">${escapeHtml(result.title)}<small>${escapeHtml(result.snippet || result.path)}</small></a>`).join('')
+      ? results.map(result => `<a href="#/page/${encodeURIComponent(result.path)}">${highlightHtml(result.title, query)}<small>${result.snippet ? `&hellip;${highlightHtml(result.snippet, query)}&hellip;` : escapeHtml(result.path)}</small></a>`).join('')
       : '<div class="empty">No matches</div>';
     searchResultsElement.hidden = false;
     treeElement.hidden = true;
+    applyPageHighlight(query);
   }, SEARCH_DEBOUNCE_MS);
 });
 
