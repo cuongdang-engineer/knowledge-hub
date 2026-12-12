@@ -128,3 +128,16 @@ mark.search-hit { background: #ffe066; color: #1d2330; border-radius: 2px; paddi
 #search-results small mark.search-hit { white-space: normal; }
 #highlight-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; margin-bottom: 16px; font-size: 13px; color: var(--muted); }
 #highlight-bar strong { color: var(--text); }
+
+.brand { display: flex; align-items: center; justify-content: space-between; }
+.icon-button { padding: 2px 9px; line-height: 1.4; font-size: 16px; }
+#sidebar-show { position: fixed; top: 9px; left: 12px; z-index: 900; }
+body.sidebar-hidden #sidebar { display: none; }
+body.sidebar-hidden .toolbar { padding-left: 60px; }
+
+[hidden] { display: none !important; }
+
+.page-frame { width: 100%; max-width: 1320px; margin: 0 auto; }
+.page-layout { flex-wrap: wrap; max-width: none; }
+.page-content { flex: 1 1 520px; min-width: 0; }
+.page-side { flex: 0 0 260px; max-width: 100%; }

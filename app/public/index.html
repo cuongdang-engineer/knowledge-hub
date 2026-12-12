@@ -21,7 +21,7 @@
 </head>
 <body>
 <aside id="sidebar">
-  <div class="brand"><a href="#/graph">Knowledge Hub</a></div>
+  <div class="brand"><a href="#/graph">Knowledge Hub</a><button type="button" id="sidebar-hide" class="icon-button" title="Hide sidebar (Cmd/Ctrl+B)" aria-label="Hide sidebar">&#8249;</button></div>
   <div class="sidebar-actions">
     <button id="new-page">+ New page</button>
     <a class="button" href="#/graph">Graph</a>
@@ -34,6 +34,7 @@
   </div>
   <nav id="tree"></nav>
 </aside>
+<button type="button" id="sidebar-show" class="icon-button" title="Show sidebar (Cmd/Ctrl+B)" aria-label="Show sidebar" hidden>&#9776;</button>
 <main id="main"></main>
 <script type="module" src="/app.js"></script>
 </body>

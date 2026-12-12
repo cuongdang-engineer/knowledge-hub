@@ -18,6 +18,8 @@ const AUTOSAVE_DELAY_MS = 1000;
 const TOAST_DURATION_MS = 7000;
 const MARKDOWN_EXTENSION = '.md';
 const COLLAPSED_STORAGE_KEY = 'collapsedTreeKeys';
+const SIDEBAR_HIDDEN_STORAGE_KEY = 'sidebarHidden';
+const SIDEBAR_SHORTCUT_KEY = 'b';
 const SAVE_STATUS_LABELS = { unsaved: 'Unsaved changes', saving: 'Saving...', saved: 'Saved', failed: 'Save failed, retrying on next edit' };
 const MISSING_LINK_FOLDER = 'notes';
 
@@ -326,12 +328,12 @@ function showFolder(directory) {
       <span class="path">${escapeHtml(directory)}/</span>
       <button id="add-folder-page" class="primary">+ Add page</button>
     </div>
-    <div class="page-scroll"><nav class="breadcrumb">${crumbs}<span class="current">${escapeHtml(segments[segments.length - 1])}</span></nav>
+    <div class="page-scroll"><div class="page-frame"><nav class="breadcrumb">${crumbs}<span class="current">${escapeHtml(segments[segments.length - 1])}</span></nav>
       <div class="page-layout"><div class="page-content">
         <h1 class="folder-title">${escapeHtml(segments[segments.length - 1])}</h1>
         ${folderItems || pageItems ? `<ul class="folder-list">${folderItems}${pageItems}</ul>` : '<p class="muted">This folder has no pages yet.</p>'}
       </div></div>
-    </div>`);
+    </div></div>`);
   document.getElementById('add-folder-page').addEventListener('click', () => addPageToDirectory(directory, `Add page to ${directory}`));
 }
 
@@ -528,14 +530,14 @@ async function showPage(path, editing = false) {
       <button id="move">Move</button>
       <button id="delete">Delete</button>
     </div>
-    <div class="page-scroll">${breadcrumb}<div class="page-layout">
+    <div class="page-scroll"><div class="page-frame">${breadcrumb}<div class="page-layout">
       <div class="page-content"><article class="markdown" id="content">${renderMarkdown(page.content)}</article>${childPages}</div>
       <div class="page-side">
         ${tags ? `<div class="side-box tags"><h4>Tags</h4>${tags}</div>` : ''}
         <div class="side-box"><h4>Backlinks</h4>${backlinks ? `<ul>${backlinks}</ul>` : '<span class="muted">None yet</span>'}</div>
         <div class="side-box"><h4>Local graph</h4><canvas id="local-graph"></canvas></div>
       </div>
-    </div></div>`);
+    </div></div></div>`);
   document.getElementById('edit').addEventListener('click', () => { location.hash = `#/edit/${encodeURIComponent(path)}`; });
   document.getElementById('move').addEventListener('click', () => startMove(path));
   document.getElementById('delete').addEventListener('click', async () => {
@@ -979,6 +981,26 @@ searchInput.addEventListener('input', () => {
     applyPageHighlight(query);
   }, SEARCH_DEBOUNCE_MS);
 });
+
+function setSidebarHidden(hidden) {
+  document.body.classList.toggle('sidebar-hidden', hidden);
+  document.getElementById('sidebar-show').hidden = !hidden;
+  localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, String(hidden));
+}
+
+function toggleSidebar() {
+  setSidebarHidden(!document.body.classList.contains('sidebar-hidden'));
+}
+
+document.getElementById('sidebar-hide').addEventListener('click', () => setSidebarHidden(true));
+document.getElementById('sidebar-show').addEventListener('click', () => setSidebarHidden(false));
+document.addEventListener('keydown', event => {
+  if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === SIDEBAR_SHORTCUT_KEY) {
+    event.preventDefault();
+    toggleSidebar();
+  }
+});
+setSidebarHidden(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY) === 'true');
 
 await loadPages();
 route();
