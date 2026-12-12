@@ -492,16 +492,18 @@ function renderReference(reference) {
 
 function renderPageFooter(page, metadata) {
   var tags = (page?.tags ?? []).map(tag => `<span>#${escapeHtml(tag)}</span>`).join('');
-  var references = metadata.references.map(renderReference).join('');
   return `<footer class="page-footer">
     <dl>
       <dt>Title</dt><dd>${escapeHtml(page?.title ?? '')}</dd>
       <dt>Tags</dt><dd class="tags">${tags || '<span class="muted">None</span>'}</dd>
       <dt>Date</dt><dd>${escapeHtml(metadata.date) || '<span class="muted">Not set</span>'}</dd>
     </dl>
-    <h3>References</h3>
-    ${references ? `<ul>${references}</ul>` : '<p class="muted">None yet. Press Edit and add links under <code>references:</code> at the top of the page.</p>'}
   </footer>`;
+}
+
+function renderReferencesBox(metadata) {
+  var references = metadata.references.map(renderReference).join('');
+  return `<div class="side-box references"><h4>References</h4>${references ? `<ul>${references}</ul>` : '<span class="muted">None yet</span>'}</div>`;
 }
 
 async function showPage(path, editing = false) {
@@ -622,6 +624,7 @@ async function showPage(path, editing = false) {
     <div class="page-scroll"><div class="page-frame"><div class="page-layout">
       <div class="page-content"><article class="markdown" id="content">${renderMarkdown(page.content)}</article>${renderPageFooter(meta, page.metadata)}</div>
       <div class="page-side">
+        ${renderReferencesBox(page.metadata)}
         <div class="side-box"><h4>Local graph</h4><canvas id="local-graph"></canvas></div>
       </div>
     </div></div></div>`);

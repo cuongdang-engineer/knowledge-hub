@@ -146,8 +146,7 @@ body.sidebar-hidden .toolbar { padding-left: 60px; }
 .table-bar button.danger:hover { border-color: var(--missing); color: var(--missing); }
 
 .page-footer { margin-top: 32px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 14px; }
-.page-footer dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0 0 18px; }
+.page-footer dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
 .page-footer dt { color: var(--muted); }
 .page-footer dd { margin: 0; }
-.page-footer h3 { margin: 0 0 6px; font-size: 14px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.page-footer ul { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+.references ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }

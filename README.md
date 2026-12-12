@@ -19,7 +19,7 @@ Open http://localhost:4000. Use `PORT=5000 npm start` to change the port. The se
 - Title comes from front matter `title:`, else the first `# heading`, else the file name.
 - Link pages with `[[Title]]`, `[[Title|label]]` or a relative link such as `[x](../redis/caching.md)`.
 - Tags: front matter `tags: [java, redis]` or inline `#tag`.
-- References: list links in front matter and they show in the page footer.
+- References: list links in front matter and they show in the References box beside the page.
   ```
   references:
     - https://kafka.apache.org/documentation/
