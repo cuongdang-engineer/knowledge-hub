@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowledge Hub</title>
+<link rel="stylesheet" href="/vendor/hljs-light.css" media="(prefers-color-scheme: light)">
+<link rel="stylesheet" href="/vendor/hljs-dark.css" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="/app.css">
+<script type="importmap">
+{
+  "imports": {
+    "marked": "/vendor/marked.js",
+    "d3-force": "/vendor/d3-force.js",
+    "d3-dispatch": "/vendor/d3-dispatch.js",
+    "d3-quadtree": "/vendor/d3-quadtree.js",
+    "d3-timer": "/vendor/d3-timer.js"
+  }
+}
+</script>
+</head>
+<body>
+<aside id="sidebar">
+  <div class="brand"><a href="#/graph">Knowledge Hub</a></div>
+  <div class="sidebar-actions">
+    <button id="new-page">+ New page</button>
+    <a class="button" href="#/graph">Graph</a>
+  </div>
+  <input id="search" type="search" placeholder="Search notes">
+  <div id="search-results" hidden></div>
+  <nav id="tree"></nav>
+</aside>
+<main id="main"></main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

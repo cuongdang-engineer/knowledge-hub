@@ -1,0 +1,14 @@
+{
+  "name": "knowledge-hub",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "d3-force": "^3.0.0",
+    "highlight.js": "^11.12.0",
+    "marked": "^15.0.0"
+  }
+}
