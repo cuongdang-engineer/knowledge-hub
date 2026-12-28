@@ -170,3 +170,9 @@ body.sidebar-hidden .toolbar { padding-left: 60px; }
 .diagram-modes button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .diagram-status { flex: 1; color: var(--muted); font-size: 13px; }
 .diagram-canvas { flex: 1; min-height: 0; }
+
+.toolbar button { flex: none; }
+#toggle-problems.has-problems { color: var(--missing); }
+.problem-panel { flex: none; max-height: 30vh; overflow-y: auto; padding: 8px 16px; border-top: 1px solid var(--border); background: var(--panel); color: var(--muted); font-size: 14px; }
+.problem-row { display: flex; gap: 12px; width: 100%; padding: 4px 8px; border-color: transparent; background: none; text-align: left; }
+.problem-row small { flex: 0 0 64px; color: var(--muted); }

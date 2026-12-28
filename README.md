@@ -38,6 +38,13 @@ Open http://localhost:4000. Use `PORT=5000 npm start` to change the port. The se
 - A diagram used in several pages is one file, so an edit shows in all of them.
 - `npm install` builds Excalidraw into `app/public/vendor/excalidraw/`. If diagrams do not load, run `npm run postinstall` in `app`.
 
+## Format and check
+
+- Format tidies the whole page: tables, lists, blank lines and trailing spaces. Use the Format button in the editor, Shift+Alt+F or `/format`. Cmd/Ctrl+Z undoes it.
+- Front matter and the code inside code blocks are not changed. A page with an unclosed code block or front matter is not formatted until you close it.
+- The problems button in the editor counts problems as you type. Click it for the list, and click a problem to jump to it.
+- Problems are links to missing pages, files missing from `wikis/assets/`, unclosed code blocks, skipped heading levels, more than one `#` title and broken front matter. They never block saving.
+
 ## Graph
 
 Nodes are pages, coloured by top-level folder and sized by number of links. Filter by folder or tag, drag nodes, scroll to zoom and click a node to open it. Each page also shows a local graph; click a node there to open it.

@@ -4,6 +4,9 @@ import { attachSlashMenu } from '/slashMenu.js';
 import { attachTableEditor } from '/tableEditor.js';
 import { openDiagramDialog } from '/diagramDialog.js';
 import { buildDiagramHtml, buildDiagramParagraphHtml, forgetAllDiagrams, showDiagrams } from '/diagramEmbed.js';
+import { formatTextarea } from '/markdownFormat.js';
+import { validateMarkdown } from '/markdownValidation.js';
+import { attachProblemPanel } from '/problemPanel.js';
 import { openMoveDialog } from '/moveDialog.js';
 import { openTitleDialog } from '/titleDialog.js';
 import { buildRenamedPath, findPagePathByName, buildDuplicateNameMessage } from '/pageNaming.js';
@@ -12,6 +15,7 @@ import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide } 
 const FRONT_MATTER_PATTERN = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 const TITLE_PLACEHOLDER = '{{title}}';
 const SAVE_SHORTCUT_KEY = 's';
+const FORMAT_SHORTCUT_CODE = 'KeyF';
 const MARKDOWN_REFERENCE_PATTERN = /^\[([^\]]+)\]\((https?:\/\/[^\s]+)\)$/;
 const LABELLED_REFERENCE_PATTERN = /^(.*?)[\s:|-]*(https?:\/\/\S+)$/;
 const CLICK_MOVE_TOLERANCE_PX = 4;
@@ -42,6 +46,7 @@ var activeGraph = null;
 var localGraph = null;
 var slashMenu = null;
 var tableEditor = null;
+var problemPanel = null;
 var currentFolder = null;
 var draggedPagePath = null;
 var restoreCaret = null;
@@ -123,6 +128,24 @@ function savePage(path, content, method = 'PUT') {
 
 function renderMarkdown(source) {
   return marked.parse(source.replace(FRONT_MATTER_PATTERN, ''));
+}
+
+async function loadAssetUrls() {
+  try {
+    var { urls } = await requestJson('/api/assets');
+    return new Set(urls.map(url => url.toLowerCase()));
+  } catch {
+    return null;
+  }
+}
+
+async function findPageProblems(pagePath, source) {
+  var assetUrls = await loadAssetUrls();
+  return validateMarkdown(source, {
+    assetUrls,
+    hasPageNamed: name => resolveName(name) !== null,
+    hasPage: href => pages.some(page => page.path === resolveRelativePath(pagePath, href))
+  });
 }
 
 function showPreview(preview, source) {
@@ -483,6 +506,8 @@ function stopGraphs() {
   slashMenu = null;
   tableEditor?.destroy();
   tableEditor = null;
+  problemPanel?.destroy();
+  problemPanel = null;
   activeGraph?.stop();
   localGraph?.stop();
   activeGraph = null;
@@ -535,10 +560,13 @@ async function showPage(path, editing = false) {
       <div class="toolbar">
         <span class="path">${escapeHtml(path)}  ·  type / for commands, [[ to link a note, paste or drop an image</span>
         <span class="save-status" id="save-status">Saved</span>
+        <button id="toggle-problems" aria-expanded="false" aria-controls="problems" title="Show problems in this page">Checking...</button>
+        <button id="format" title="Tidy the whole page (Shift+Alt+F)">Format</button>
         <button id="cancel-edit">Close</button>
         <button id="save" class="primary">Save now</button>
       </div>
-      <div class="editor"><textarea id="source" spellcheck="false"></textarea><div class="preview markdown" id="preview"></div></div>`);
+      <div class="editor"><textarea id="source" spellcheck="false"></textarea><div class="preview markdown" id="preview"></div></div>
+      <div class="problem-panel" id="problems" role="region" aria-label="Problems" hidden></div>`);
     var textarea = document.getElementById('source');
     var preview = document.getElementById('preview');
     var statusLabel = document.getElementById('save-status');
@@ -608,14 +636,26 @@ async function showPage(path, editing = false) {
       var renamedPath = await editorState.renameToTitle();
       location.hash = `#/page/${encodeURIComponent(renamedPath ?? path)}`;
     });
+    var formatPage = () => formatTextarea(textarea).catch(error => showToast(`Not formatted. ${error.message}`));
+    document.getElementById('format').addEventListener('click', formatPage);
     textarea.addEventListener('keydown', event => {
+      if (event.shiftKey && event.altKey && event.code === FORMAT_SHORTCUT_CODE) {
+        event.preventDefault();
+        formatPage();
+      }
       if ((event.metaKey || event.ctrlKey) && event.key === SAVE_SHORTCUT_KEY) {
         event.preventDefault();
         saveAndRename();
       }
     });
-    slashMenu = attachSlashMenu(textarea, { getPages: () => pages, uploadImage, drawDiagram: () => openDiagramDialog({ name: titleAtOpen }), showToast });
+    slashMenu = attachSlashMenu(textarea, { getPages: () => pages, uploadImage, drawDiagram: () => openDiagramDialog({ name: titleAtOpen }), formatPage, showToast });
     tableEditor = attachTableEditor(textarea);
+    problemPanel = attachProblemPanel({
+      textarea,
+      button: document.getElementById('toggle-problems'),
+      panel: document.getElementById('problems'),
+      findProblems: source => findPageProblems(path, source)
+    });
     if (restoreCaret) {
       textarea.setSelectionRange(restoreCaret.start, restoreCaret.end);
       restoreCaret = null;

@@ -20,7 +20,9 @@ const VENDOR_FILES = {
   '/vendor/d3-force.js': 'd3-force/dist/d3-force.mjs',
   '/vendor/d3-dispatch.js': 'd3-dispatch/dist/d3-dispatch.mjs',
   '/vendor/d3-quadtree.js': 'd3-quadtree/dist/d3-quadtree.mjs',
-  '/vendor/d3-timer.js': 'd3-timer/dist/d3-timer.mjs'
+  '/vendor/d3-timer.js': 'd3-timer/dist/d3-timer.mjs',
+  '/vendor/prettier.js': 'prettier/standalone.mjs',
+  '/vendor/prettier-markdown.js': 'prettier/plugins/markdown.mjs'
 };
 const TEMPLATES_DIRECTORY = path.join(WIKIS_ROOT, 'templates');
 const ASSETS_URL_PREFIX = '/assets/';
@@ -191,6 +193,12 @@ async function handleListTemplates(response) {
   return sendJson(response, 200, { templates });
 }
 
+async function handleListAssets(response) {
+  var entries = await fs.readdir(ASSETS_DIRECTORY, { recursive: true }).catch(() => []);
+  var urls = entries.map(entry => ASSETS_URL_PREFIX + entry.split(path.sep).join('/'));
+  return sendJson(response, 200, { urls });
+}
+
 async function handleMovePreview(response, url) {
   var from = url.searchParams.get('from');
   var to = url.searchParams.get('to');
@@ -229,6 +237,7 @@ async function handleApi(request, response, url) {
   }
   if (route === '/api/upload' && method === 'POST') return handleUpload(request, response, url);
   if (route === '/api/diagram') return handleDiagram(request, response, url);
+  if (route === '/api/assets' && method === 'GET') return handleListAssets(response);
   if (route === '/api/templates' && method === 'GET') return handleListTemplates(response);
   if (route === '/api/move-preview' && method === 'GET') return handleMovePreview(response, url);
   if (route === '/api/move' && method === 'POST') return handleMove(request, response);

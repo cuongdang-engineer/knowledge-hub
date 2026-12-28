@@ -30,6 +30,7 @@ const COMMANDS = [
   { label: 'Link', hint: '[ ]( )', keywords: 'url href', text: `[${CURSOR_START}link text${CURSOR_END}](https://)` },
   { label: 'Link to note', hint: '[[ ]]', keywords: 'wiki page note', action: 'wiki' },
   { label: 'Excalidraw diagram', hint: 'draw', keywords: 'excalidraw drawing sketch diagram', action: 'diagram' },
+  { label: 'Format page', hint: 'tidy', keywords: 'format reformat tidy prettier', action: 'format' },
   { label: 'Image: upload', hint: 'file', keywords: 'picture photo upload', action: 'upload' },
   { label: 'Image: from URL', hint: '![ ]( )', keywords: 'picture photo url', text: `![${CURSOR_START}alt text${CURSOR_END}](https://)` }
 ];
@@ -55,7 +56,7 @@ function stripCursorMarkers(text) {
   return { text: cleaned, selectionStart, selectionEnd };
 }
 
-export function attachSlashMenu(textarea, { getPages, uploadImage, drawDiagram, showToast }) {
+export function attachSlashMenu(textarea, { getPages, uploadImage, drawDiagram, formatPage, showToast }) {
   var menu = document.createElement('div');
   menu.className = 'slash-menu';
   menu.hidden = true;
@@ -168,6 +169,11 @@ export function attachSlashMenu(textarea, { getPages, uploadImage, drawDiagram, 
       pendingUploadPosition = trigger.start;
       fileInput.value = '';
       fileInput.click();
+      return;
+    }
+    if (item.action === 'format') {
+      replaceRange(trigger.start, trigger.caret, '', 0, 0);
+      formatPage();
       return;
     }
     if (item.action === 'diagram') {
