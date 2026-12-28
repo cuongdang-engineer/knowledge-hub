@@ -27,6 +27,9 @@ const ASSETS_URL_PREFIX = '/assets/';
 const ASSETS_DIRECTORY = path.join(WIKIS_ROOT, 'assets');
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'];
+const DIAGRAM_EXTENSION = '.excalidraw';
+const DIAGRAM_TYPE = 'excalidraw';
+const DEFAULT_DIAGRAM_STEM = 'diagram';
 const HLJS_DIRECTORY = path.join(MODULES_DIRECTORY, 'highlight.js');
 const HLJS_MODULE_PATTERN = /^\/vendor\/hljs\/(core|lang\/[a-z0-9-]+)\.js$/;
 const HLJS_STYLES = {
@@ -43,7 +46,9 @@ const CONTENT_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
-  '.svg': 'image/svg+xml'
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.excalidraw': 'application/json; charset=utf-8'
 };
 
 var wikiIndex = await buildWikiIndex(WIKI_DIRECTORY);
@@ -96,23 +101,66 @@ async function readRequestBody(request) {
 function sanitizeUploadName(rawName) {
   var extension = path.extname(rawName).toLowerCase();
   if (!IMAGE_EXTENSIONS.includes(extension)) return null;
-  var stem = path.basename(rawName, extension).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'image';
-  return { stem, extension };
+  return { stem: buildAssetStem(path.basename(rawName, extension), 'image'), extension };
+}
+
+function buildAssetStem(name, fallback) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || fallback;
+}
+
+function fileExists(filePath) {
+  return fs.access(filePath).then(() => true, () => false);
+}
+
+async function writeNewAsset(stem, extension, data) {
+  await fs.mkdir(ASSETS_DIRECTORY, { recursive: true });
+  var fileName = `${stem}${extension}`;
+  var counter = 1;
+  while (await fileExists(path.join(ASSETS_DIRECTORY, fileName))) {
+    counter += 1;
+    fileName = `${stem}-${counter}${extension}`;
+  }
+  await fs.writeFile(path.join(ASSETS_DIRECTORY, fileName), data);
+  return ASSETS_URL_PREFIX + fileName;
+}
+
+function resolveAssetPath(assetUrl, extensions) {
+  if (typeof assetUrl !== 'string' || !assetUrl.startsWith(ASSETS_URL_PREFIX) || assetUrl.includes('\0')) return null;
+  var assetPath = path.resolve(ASSETS_DIRECTORY, assetUrl.slice(ASSETS_URL_PREFIX.length));
+  if (!assetPath.startsWith(ASSETS_DIRECTORY + path.sep)) return null;
+  return extensions.includes(path.extname(assetPath).toLowerCase()) ? assetPath : null;
+}
+
+function isDiagramSource(source) {
+  try {
+    var scene = JSON.parse(source);
+    return scene?.type === DIAGRAM_TYPE && Array.isArray(scene.elements);
+  } catch {
+    return false;
+  }
+}
+
+async function handleDiagram(request, response, url) {
+  if (request.method !== 'POST' && request.method !== 'PUT') return sendError(response, 405, 'method not allowed');
+  var source = (await readRequestBuffer(request, MAX_UPLOAD_BYTES)).toString('utf8');
+  if (!isDiagramSource(source)) return sendError(response, 400, 'content must be an Excalidraw diagram');
+  if (request.method === 'POST') {
+    var stem = buildAssetStem(url.searchParams.get('name') ?? '', DEFAULT_DIAGRAM_STEM);
+    return sendJson(response, 200, { url: await writeNewAsset(stem, DIAGRAM_EXTENSION, source) });
+  }
+  var diagramUrl = url.searchParams.get('url');
+  var diagramPath = resolveAssetPath(diagramUrl, [DIAGRAM_EXTENSION]);
+  if (!diagramPath) return sendError(response, 400, 'invalid diagram link');
+  if (!(await fileExists(diagramPath))) return sendError(response, 404, 'diagram not found');
+  await fs.writeFile(diagramPath, source, 'utf8');
+  return sendJson(response, 200, { url: diagramUrl });
 }
 
 async function handleUpload(request, response, url) {
   var parts = sanitizeUploadName(url.searchParams.get('name') ?? '');
   if (!parts) return sendError(response, 400, 'only image files are allowed');
   var data = await readRequestBuffer(request, MAX_UPLOAD_BYTES);
-  await fs.mkdir(ASSETS_DIRECTORY, { recursive: true });
-  var fileName = `${parts.stem}${parts.extension}`;
-  var counter = 1;
-  while (await fs.access(path.join(ASSETS_DIRECTORY, fileName)).then(() => true, () => false)) {
-    counter += 1;
-    fileName = `${parts.stem}-${counter}${parts.extension}`;
-  }
-  await fs.writeFile(path.join(ASSETS_DIRECTORY, fileName), data);
-  return sendJson(response, 200, { url: ASSETS_URL_PREFIX + fileName });
+  return sendJson(response, 200, { url: await writeNewAsset(parts.stem, parts.extension, data) });
 }
 
 async function refreshIndex() {
@@ -180,6 +228,7 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, { path: resolved ?? null });
   }
   if (route === '/api/upload' && method === 'POST') return handleUpload(request, response, url);
+  if (route === '/api/diagram') return handleDiagram(request, response, url);
   if (route === '/api/templates' && method === 'GET') return handleListTemplates(response);
   if (route === '/api/move-preview' && method === 'GET') return handleMovePreview(response, url);
   if (route === '/api/move' && method === 'POST') return handleMove(request, response);
@@ -248,8 +297,8 @@ async function handleStatic(response, pathname) {
   if (highlightMatch) return serveHighlightModule(response, highlightMatch[1]);
   if (HLJS_STYLES[pathname]) return serveFile(response, path.join(HLJS_DIRECTORY, HLJS_STYLES[pathname]));
   if (pathname.startsWith(ASSETS_URL_PREFIX)) {
-    var assetPath = path.resolve(ASSETS_DIRECTORY, pathname.slice(ASSETS_URL_PREFIX.length));
-    if (!assetPath.startsWith(ASSETS_DIRECTORY + path.sep) || !IMAGE_EXTENSIONS.includes(path.extname(assetPath).toLowerCase())) return sendError(response, 404, 'not found');
+    var assetPath = resolveAssetPath(pathname, [...IMAGE_EXTENSIONS, DIAGRAM_EXTENSION]);
+    if (!assetPath) return sendError(response, 404, 'not found');
     return serveFile(response, assetPath);
   }
   if (VENDOR_FILES[pathname]) return serveFile(response, path.join(MODULES_DIRECTORY, VENDOR_FILES[pathname]));

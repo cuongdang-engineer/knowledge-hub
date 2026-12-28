@@ -4,3 +4,4 @@ wikis/pages/*
 !wikis/pages/.gitkeep
 wikis/assets/*
 !wikis/assets/.gitkeep
+app/public/vendor/

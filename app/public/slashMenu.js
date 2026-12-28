@@ -29,6 +29,7 @@ const COMMANDS = [
   ...CODE_LANGUAGES.map(([label, language]) => ({ label: `Code: ${label}`, hint: language, keywords: `code ${language}`, text: `\`\`\`${language}\n${CURSOR_START}\n\`\`\`` })),
   { label: 'Link', hint: '[ ]( )', keywords: 'url href', text: `[${CURSOR_START}link text${CURSOR_END}](https://)` },
   { label: 'Link to note', hint: '[[ ]]', keywords: 'wiki page note', action: 'wiki' },
+  { label: 'Excalidraw diagram', hint: 'draw', keywords: 'excalidraw drawing sketch diagram', action: 'diagram' },
   { label: 'Image: upload', hint: 'file', keywords: 'picture photo upload', action: 'upload' },
   { label: 'Image: from URL', hint: '![ ]( )', keywords: 'picture photo url', text: `![${CURSOR_START}alt text${CURSOR_END}](https://)` }
 ];
@@ -54,7 +55,7 @@ function stripCursorMarkers(text) {
   return { text: cleaned, selectionStart, selectionEnd };
 }
 
-export function attachSlashMenu(textarea, { getPages, uploadImage }) {
+export function attachSlashMenu(textarea, { getPages, uploadImage, drawDiagram, showToast }) {
   var menu = document.createElement('div');
   menu.className = 'slash-menu';
   menu.hidden = true;
@@ -169,9 +170,25 @@ export function attachSlashMenu(textarea, { getPages, uploadImage }) {
       fileInput.click();
       return;
     }
+    if (item.action === 'diagram') {
+      replaceRange(trigger.start, trigger.caret, '', 0, 0);
+      insertDiagram(trigger.start);
+      return;
+    }
     var { text, selectionStart, selectionEnd } = stripCursorMarkers(item.text);
     replaceRange(trigger.start, trigger.caret, text, selectionStart, selectionEnd);
     hide();
+  }
+
+  async function insertDiagram(position) {
+    textarea.blur();
+    var diagram = await drawDiagram();
+    if (!textarea.isConnected) {
+      if (diagram) showToast(`Diagram saved. Add it to a page with ${diagram.url}`);
+      return;
+    }
+    var markdown = diagram ? `![${diagram.name.replace(/[[\]]/g, '')}](${diagram.url})` : '';
+    replaceRange(position, position, markdown, markdown.length, markdown.length);
   }
 
   async function insertImage(file, position) {

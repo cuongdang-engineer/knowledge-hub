@@ -2,6 +2,8 @@ import { marked } from 'marked';
 import { highlightCode } from '/codeHighlight.js';
 import { attachSlashMenu } from '/slashMenu.js';
 import { attachTableEditor } from '/tableEditor.js';
+import { openDiagramDialog } from '/diagramDialog.js';
+import { buildDiagramHtml, buildDiagramParagraphHtml, forgetAllDiagrams, showDiagrams } from '/diagramEmbed.js';
 import { openMoveDialog } from '/moveDialog.js';
 import { openTitleDialog } from '/titleDialog.js';
 import { buildRenamedPath, findPagePathByName, buildDuplicateNameMessage } from '/pageNaming.js';
@@ -52,6 +54,12 @@ marked.use({
       var highlighted = language ? highlightCode(text, language) : null;
       if (highlighted) return `<pre><code class="hljs language-${highlighted.language}">${highlighted.html}</code></pre>`;
       return `<pre><code>${escapeHtml(text)}</code></pre>`;
+    },
+    image({ href, text }) {
+      return buildDiagramHtml(href, text);
+    },
+    paragraph({ tokens }) {
+      return buildDiagramParagraphHtml(tokens);
     }
   },
   extensions: [{
@@ -115,6 +123,11 @@ function savePage(path, content, method = 'PUT') {
 
 function renderMarkdown(source) {
   return marked.parse(source.replace(FRONT_MATTER_PATTERN, ''));
+}
+
+function showPreview(preview, source) {
+  preview.innerHTML = renderMarkdown(source);
+  showDiagrams(preview);
 }
 
 function colorForFolder(folder, folders) {
@@ -503,6 +516,7 @@ function renderReferencesBox(metadata) {
 
 async function showPage(path, editing = false) {
   stopGraphs();
+  forgetAllDiagrams();
   currentPath = path;
   currentFolder = null;
   renderTree();
@@ -535,7 +549,7 @@ async function showPage(path, editing = false) {
       statusLabel.dataset.status = status;
     };
     textarea.value = page.content;
-    preview.innerHTML = renderMarkdown(page.content);
+    showPreview(preview, page.content);
     showStatus('saved');
 
     var save = async () => {
@@ -580,7 +594,7 @@ async function showPage(path, editing = false) {
 
     textarea.addEventListener('input', () => {
       editorState.dirty = textarea.value !== editorState.original;
-      preview.innerHTML = renderMarkdown(textarea.value);
+      showPreview(preview, textarea.value);
       if (editorState.dirty) {
         showStatus('unsaved');
         scheduleAutosave();
@@ -600,7 +614,7 @@ async function showPage(path, editing = false) {
         saveAndRename();
       }
     });
-    slashMenu = attachSlashMenu(textarea, { getPages: () => pages, uploadImage });
+    slashMenu = attachSlashMenu(textarea, { getPages: () => pages, uploadImage, drawDiagram: () => openDiagramDialog({ name: titleAtOpen }), showToast });
     tableEditor = attachTableEditor(textarea);
     if (restoreCaret) {
       textarea.setSelectionRange(restoreCaret.start, restoreCaret.end);
@@ -632,6 +646,7 @@ async function showPage(path, editing = false) {
   });
   document.getElementById('content').addEventListener('click', handleContentClick);
   buildToc(document.getElementById('content'));
+  showDiagrams(document.getElementById('content'));
   applyPageHighlight(searchInput.value);
   showLocalGraph(path);
 }
